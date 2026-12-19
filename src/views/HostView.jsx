@@ -59,6 +59,7 @@ export function HostView({ onBack }) {
   const [qrUrl, setQrUrl] = useState('');
   const [netStatus, setNetStatus] = useState('INICIANDO');
   const [muted, setMuted] = useState(false);
+  const [forcedGrinchIds, setForcedGrinchIds] = useState([]);
 
   const stateRef = useRef(state);
   stateRef.current = state;
@@ -447,16 +448,23 @@ export function HostView({ onBack }) {
   };
 
   const removePlayer = (id) => {
+    setForcedGrinchIds((prev) => prev.filter((x) => x !== id));
     updateState((prev) => ({
       ...prev,
       players: prev.players.filter((p) => p.id !== id),
     }));
   };
 
+  const toggleForcedGrinch = (id) => {
+    setForcedGrinchIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    );
+  };
+
   const startGame = () => {
     if (state.players.length < 4) return;
     soundFX.santaChime();
-    updateState((prev) => assignRoles(prev));
+    updateState((prev) => assignRoles(prev, forcedGrinchIds));
   };
 
   const nextRoundFromReveal = () => {
@@ -610,22 +618,49 @@ export function HostView({ onBack }) {
                 </div>
               ) : (
                 <div className="player-grid">
-                  {state.players.map((p) => (
-                    <div key={p.id} className={`player-chip ${!p.connected ? 'chip-offline' : ''}`}>
-                      <Avatar avatarId={p.avatarId} name={p.name} size="md" />
-                      <div className="player-chip-info">
-                        <strong>{p.name}</strong>
-                        <span>{p.isBot ? 'Bot de prueba' : p.connected ? 'Listo' : 'Reconectando'}</span>
-                      </div>
-                      <button
-                        className="chip-remove"
-                        onClick={() => removePlayer(p.id)}
-                        title="Quitar jugador"
+                  {state.players.map((p) => {
+                    const isForced = forcedGrinchIds.includes(p.id);
+                    return (
+                      <div
+                        key={p.id}
+                        className={`player-chip ${!p.connected ? 'chip-offline' : ''} ${
+                          isForced ? 'chip-forced-grinch' : ''
+                        }`}
                       >
-                        <Trash2 size={15} strokeWidth={2.2} />
-                      </button>
-                    </div>
-                  ))}
+                        <Avatar avatarId={p.avatarId} name={p.name} size="md" />
+                        <div className="player-chip-info">
+                          <strong>{p.name}</strong>
+                          <span>
+                            {isForced
+                              ? 'Grinch (prueba)'
+                              : p.isBot
+                              ? 'Bot de prueba'
+                              : p.connected
+                              ? 'Listo'
+                              : 'Reconectando'}
+                          </span>
+                        </div>
+                        <button
+                          className={`chip-grinch-btn ${isForced ? 'chip-grinch-active' : ''}`}
+                          onClick={() => toggleForcedGrinch(p.id)}
+                          title={
+                            isForced
+                              ? 'Quitar como Grinch fijo'
+                              : 'Forzar como Grinch (solo pruebas)'
+                          }
+                        >
+                          <Flame size={15} strokeWidth={2.3} />
+                        </button>
+                        <button
+                          className="chip-remove"
+                          onClick={() => removePlayer(p.id)}
+                          title="Quitar jugador"
+                        >
+                          <Trash2 size={15} strokeWidth={2.2} />
+                        </button>
+                      </div>
+                    );
+                  })}
                 </div>
               )}
 

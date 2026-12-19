@@ -927,6 +927,37 @@ button, input, textarea, select {
   opacity: 0.52;
 }
 
+.chip-forced-grinch {
+  background: var(--grinch-soft);
+  border-color: var(--grinch);
+}
+
+.chip-grinch-btn {
+  background: transparent;
+  border: none;
+  color: var(--ink-muted);
+  cursor: pointer;
+  padding: 5px;
+  border-radius: 8px;
+  transition: background-color 150ms ease, color 150ms ease, transform 150ms var(--ease-out);
+}
+
+.chip-grinch-btn:active {
+  transform: scale(0.92);
+}
+
+.chip-grinch-active {
+  background: var(--grinch);
+  color: #ffffff;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .chip-grinch-btn:hover:not(.chip-grinch-active) {
+    color: var(--grinch-deep);
+    background: var(--grinch-soft);
+  }
+}
+
 .player-chip-info {
   flex: 1;
   min-width: 0;

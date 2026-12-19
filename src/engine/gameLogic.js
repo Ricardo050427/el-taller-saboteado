@@ -52,10 +52,19 @@ export function getGrinchCount(playerCount, setting) {
   return playerCount >= 9 ? 2 : 1;
 }
 
-export function assignRoles(state) {
+export function assignRoles(state, forcedGrinchIds = []) {
   const count = getGrinchCount(state.players.length, state.settings.grinchCount);
-  const shuffledIds = shuffle(state.players.map((p) => p.id));
-  const grinchSet = new Set(shuffledIds.slice(0, count));
+  const validForced = forcedGrinchIds.filter((id) =>
+    state.players.some((p) => p.id === id)
+  );
+  const grinchSet = new Set(validForced);
+
+  if (grinchSet.size < count) {
+    const remaining = shuffle(
+      state.players.map((p) => p.id).filter((id) => !grinchSet.has(id))
+    );
+    remaining.slice(0, count - grinchSet.size).forEach((id) => grinchSet.add(id));
+  }
 
   return {
     ...state,
