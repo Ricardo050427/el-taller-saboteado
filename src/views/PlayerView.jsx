@@ -1,10 +1,30 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Bell, Eye, EyeOff, Send, Check, RefreshCw, Flame, Snowflake } from 'lucide-react';
+import {
+  Bell,
+  Eye,
+  EyeOff,
+  Send,
+  Check,
+  RefreshCw,
+  Flame,
+  Snowflake,
+  Smartphone,
+  ArrowLeft,
+  Gift,
+  Vote,
+  Crown,
+  Tv,
+  Ghost,
+  ShieldAlert,
+  Sparkles,
+  Plus,
+} from 'lucide-react';
 import { AVATARS } from '../data/gameData';
 import { PHASES } from '../engine/gameLogic';
 import { createClientNetwork } from '../engine/peerNetwork';
 import { Avatar } from '../components/Avatar';
 import { TimerBar } from '../components/TimerBar';
+import { WinterLandscape, GiftBoxIcon } from '../components/FestiveArt';
 
 function getOrCreatePlayerId() {
   const key = 'taller_saboteado_player_id';
@@ -25,11 +45,10 @@ export function PlayerView({ initialRoom = '', onBack }) {
   );
 
   const [joined, setJoined] = useState(false);
-  const [connStatus, setConnStatus] = useState('IDLE'); // IDLE | CONNECTING | CONNECTED | RECONNECTING | NOT_FOUND
+  const [connStatus, setConnStatus] = useState('IDLE');
   const [joinError, setJoinError] = useState('');
   const [view, setView] = useState(null);
 
-  // Estados locales de interacción
   const [showRole, setShowRole] = useState(false);
   const [giftText, setGiftText] = useState('');
   const [hideCoal, setHideCoal] = useState(false);
@@ -41,7 +60,6 @@ export function PlayerView({ initialRoom = '', onBack }) {
   const joinPayloadRef = useRef({ playerId, name, avatarId });
   joinPayloadRef.current = { playerId, name, avatarId };
 
-  // Limpiar inputs locales cuando cambia la ronda o fase
   useEffect(() => {
     setGiftText('');
     setHideCoal(false);
@@ -55,7 +73,6 @@ export function PlayerView({ initialRoom = '', onBack }) {
     }
   }, [view?.phase, view?.round]);
 
-  // Limpiar conexión al desmontar
   useEffect(() => {
     return () => {
       netRef.current?.destroy();
@@ -67,11 +84,11 @@ export function PlayerView({ initialRoom = '', onBack }) {
     const cleanRoom = roomCode.trim().toUpperCase();
     const cleanName = name.trim();
     if (cleanRoom.length < 4) {
-      setJoinError('Ingresa el código de 4 letras de la TV.');
+      setJoinError('Ingresa el código de 4 letras de la pantalla principal.');
       return;
     }
     if (!cleanName) {
-      setJoinError('Escribe tu nombre o apodo.');
+      setJoinError('Escribe tu nombre o apodo para entrar.');
       return;
     }
 
@@ -172,16 +189,25 @@ export function PlayerView({ initialRoom = '', onBack }) {
   if (!joined || !view) {
     return (
       <div className="phone-shell">
-        <div className="phone-card glass-card">
+        <div className="snow-layer" aria-hidden="true" />
+        <WinterLandscape />
+        <div className="phone-card snow-card phase-enter">
           <div className="phone-top-row">
-            <button className="btn-ghost btn-sm" onClick={onBack}>
-              ← Inicio
+            <button className="btn-light-ghost btn-sm" onClick={onBack}>
+              <ArrowLeft size={16} strokeWidth={2.3} /> Inicio
             </button>
-            <span className="brand-pill">📱 Control Celular</span>
+            <span className="phone-mode-tag">
+              <Smartphone size={14} strokeWidth={2.3} /> Control Celular
+            </span>
           </div>
 
-          <h1 className="phone-title">🎄 El Taller Saboteado</h1>
-          <p className="muted-text">Únete a la pantalla principal de la posada</p>
+          <div style={{ display: 'flex', justifyContent: 'center' }}>
+            <GiftBoxIcon size={50} />
+          </div>
+          <h1 className="phone-title">El Taller Saboteado</h1>
+          <p className="muted-text" style={{ textAlign: 'center' }}>
+            Conéctate a la pantalla principal de la posada
+          </p>
 
           {joinError && <div className="error-box">{joinError}</div>}
 
@@ -198,10 +224,10 @@ export function PlayerView({ initialRoom = '', onBack }) {
                   className="btn-secondary btn-sm"
                   onClick={() => netRef.current?.reconnectNow()}
                 >
-                  <RefreshCw size={15} /> Reintentar
+                  <RefreshCw size={15} strokeWidth={2.2} /> Reintentar
                 </button>
                 <button
-                  className="btn-ghost btn-sm"
+                  className="btn-light-ghost btn-sm"
                   onClick={() => {
                     netRef.current?.destroy();
                     setJoined(false);
@@ -220,7 +246,7 @@ export function PlayerView({ initialRoom = '', onBack }) {
                   maxLength={4}
                   value={roomCode}
                   onChange={(e) => setRoomCode(e.target.value.toUpperCase())}
-                  placeholder="Ej. NAVI"
+                  placeholder="NAVI"
                   className="input-code"
                   autoCapitalize="characters"
                   required
@@ -257,7 +283,7 @@ export function PlayerView({ initialRoom = '', onBack }) {
               </div>
 
               <button type="submit" className="btn-primary btn-lg">
-                ¡Entrar al Taller!
+                Entrar al Taller
               </button>
             </form>
           )}
@@ -271,7 +297,10 @@ export function PlayerView({ initialRoom = '', onBack }) {
 
   return (
     <div className="phone-shell">
-      <div className="phone-card glass-card">
+      <div className="snow-layer" aria-hidden="true" />
+      <WinterLandscape />
+
+      <div className="phone-card snow-card phase-enter" key={`${view.phase}-${view.round}`}>
         {/* Cabecera del jugador */}
         <div className="phone-header">
           <div className="phone-me">
@@ -279,8 +308,8 @@ export function PlayerView({ initialRoom = '', onBack }) {
             <div>
               <strong>{view.me.name}</strong>
               <span className="mini-room">
-                Sala {view.roomCode} ·{' '}
-                {connStatus === 'CONNECTED' ? '🟢 En línea' : '🟡 Reconectando'}
+                <span className={`dot ${connStatus === 'CONNECTED' ? 'dot-green' : 'dot-amber'}`} />
+                Sala {view.roomCode}
               </span>
             </div>
           </div>
@@ -291,8 +320,8 @@ export function PlayerView({ initialRoom = '', onBack }) {
               className={`role-peek-btn ${showRole ? (isGrinch ? 'peek-grinch' : 'peek-elf') : ''}`}
               onClick={() => setShowRole((s) => !s)}
             >
-              {showRole ? <EyeOff size={15} /> : <Eye size={15} />}
-              {showRole ? (isGrinch ? 'GRINCH 👹' : 'DUENDE 🧝') : 'Mi rol'}
+              {showRole ? <EyeOff size={15} strokeWidth={2.2} /> : <Eye size={15} strokeWidth={2.2} />}
+              {showRole ? (isGrinch ? 'Grinch' : 'Duende') : 'Mi rol'}
             </button>
           )}
         </div>
@@ -300,16 +329,15 @@ export function PlayerView({ initialRoom = '', onBack }) {
         {/* Tarjeta desplegable de rol secreto */}
         {showRole && view.me.role && (
           <div className={`secret-role-banner ${isGrinch ? 'banner-grinch' : 'banner-elf'}`}>
-            <strong>{isGrinch ? '👹 Eres EL GRINCH' : '🧝 Eres Duende de Santa'}</strong>
+            <strong>{isGrinch ? 'Eres El Grinch' : 'Eres Duende de Santa'}</strong>
             <p>
               {isGrinch
-                ? 'Esconde carbón en tus regalos o sabotea cuando seas Santa de Turno. ¡Que no te descubran!'
+                ? 'Esconde carbón en tus regalos o sabotea cuando seas Santa de Turno. Que no te descubran.'
                 : 'Escribe regalos graciosos y descubre quién está metiendo carbón al trineo.'}
             </p>
             {isGrinch && view.fellowGrinches.length > 0 && (
               <div className="fellow-grinch">
-                Tu cómplice Grinch:{' '}
-                <strong>{view.fellowGrinches.map((g) => g.name).join(', ')}</strong>
+                Tu cómplice Grinch: {view.fellowGrinches.map((g) => g.name).join(', ')}
               </div>
             )}
           </div>
@@ -318,10 +346,10 @@ export function PlayerView({ initialRoom = '', onBack }) {
         {/* ================= LOBBY ================= */}
         {view.phase === PHASES.LOBBY && (
           <div className="phone-wait">
-            <div className="wait-emoji">🎄✨</div>
+            <GiftBoxIcon size={58} />
             <h2>¡Ya estás dentro!</h2>
             <p className="muted-text">
-              Mira la pantalla principal. Esperando a que el anfitrión inicie la posada...
+              Mira la pantalla principal. Esperando a que el anfitrión empiece la partida.
             </p>
           </div>
         )}
@@ -329,7 +357,9 @@ export function PlayerView({ initialRoom = '', onBack }) {
         {/* ================= REVELACIÓN DE ROL ================= */}
         {view.phase === PHASES.ROLE_REVEAL && (
           <div className="phone-wait">
-            <div className="wait-emoji">{isGrinch ? '👹' : '🧝'}</div>
+            <div className={`phone-wait-icon ${isGrinch ? 'icon-grinch' : 'icon-pine'}`}>
+              {isGrinch ? <Flame size={34} strokeWidth={2.3} /> : <Sparkles size={34} strokeWidth={2.3} />}
+            </div>
             <h2>{isGrinch ? '¡Eres el Grinch!' : '¡Eres Duende de Santa!'}</h2>
             <p className="muted-text">
               {isGrinch
@@ -342,16 +372,18 @@ export function PlayerView({ initialRoom = '', onBack }) {
           </div>
         )}
 
-        {/* ================= ESPECTADOR (EXPULSADO) ================= */}
+        {/* ================= ESPECTADOR ================= */}
         {isDead &&
           view.phase !== PHASES.LOBBY &&
           view.phase !== PHASES.GAME_OVER &&
           view.phase !== PHASES.MEETING_RESULT && (
             <div className="phone-wait">
-              <div className="wait-emoji">👻🎄</div>
+              <div className="phone-wait-icon">
+                <Ghost size={34} strokeWidth={2.2} />
+              </div>
               <h2>Fuiste expulsado del Taller</h2>
               <p className="muted-text">
-                Ahora eres espectador. ¡Disfruta el drama en la TV y no des pistas!
+                Ahora eres espectador. Disfruta el drama en la TV y no des pistas.
               </p>
             </div>
           )}
@@ -359,27 +391,31 @@ export function PlayerView({ initialRoom = '', onBack }) {
         {/* ================= FASE 1: ESCRIBIR REGALO ================= */}
         {!isDead && view.phase === PHASES.WRITING && (
           <div className="phone-section">
-            <span className="phase-tag">RONDA {view.round} · ESCRIBE UN REGALO</span>
             <p className="phone-prompt">“{view.currentPrompt}”</p>
             <TimerBar timerEnd={view.timerEnd} totalSeconds={45} />
 
             {view.hasSubmitted ? (
               <div className="phone-wait compact">
-                <div className="wait-emoji">🎁✅</div>
-                <h3>¡Regalo enviado!</h3>
+                <div className="phone-wait-icon icon-pine">
+                  <Check size={34} strokeWidth={2.6} />
+                </div>
+                <h3>Regalo enviado</h3>
                 <p className="muted-text">Espera a los demás y mira la pantalla principal.</p>
               </div>
             ) : (
               <form onSubmit={sendGift} className="gift-form">
-                <textarea
-                  rows={3}
-                  maxLength={70}
-                  value={giftText}
-                  onChange={(e) => setGiftText(e.target.value)}
-                  placeholder="Ej. Unos calcetines de tacos al pastor..."
-                  className="input-textarea"
-                  required
-                />
+                <label className="field-label">
+                  Tu idea de regalo
+                  <textarea
+                    rows={3}
+                    maxLength={70}
+                    value={giftText}
+                    onChange={(e) => setGiftText(e.target.value)}
+                    placeholder="Ej. Unos calcetines de tacos al pastor..."
+                    className="input-textarea"
+                    required
+                  />
+                </label>
                 <div className="char-count">{giftText.length}/70</div>
 
                 {isGrinch && (
@@ -388,7 +424,7 @@ export function PlayerView({ initialRoom = '', onBack }) {
                     className={`coal-toggle ${hideCoal ? 'coal-toggle-on' : ''}`}
                     onClick={() => setHideCoal((v) => !v)}
                   >
-                    <Flame size={18} />
+                    <Flame size={18} strokeWidth={2.3} />
                     <span>
                       {hideCoal
                         ? 'Carbón activado en este regalo'
@@ -398,7 +434,7 @@ export function PlayerView({ initialRoom = '', onBack }) {
                 )}
 
                 <button type="submit" className="btn-primary btn-lg">
-                  <Send size={18} /> Enviar regalo
+                  <Send size={18} strokeWidth={2.3} /> Enviar regalo
                 </button>
               </form>
             )}
@@ -408,17 +444,17 @@ export function PlayerView({ initialRoom = '', onBack }) {
         {/* ================= FASE 1.5: VOTAR SANTA DE TURNO ================= */}
         {!isDead && view.phase === PHASES.SANTA_VOTE && (
           <div className="phone-section">
-            <span className="phase-tag">RONDA {view.round} · VOTO SECRETO</span>
-            <h3>¿Quién quieres que sea el Santa de Turno?</h3>
+            <h3>¿Quién será el Santa de Turno?</h3>
+            <p className="muted-text">Voto 100% secreto. Nadie verá tu elección.</p>
             <TimerBar timerEnd={view.timerEnd} totalSeconds={25} />
 
             {view.hasVotedSanta ? (
               <div className="phone-wait compact">
-                <div className="wait-emoji">🗳️🤫</div>
-                <h3>¡Voto secreto enviado!</h3>
-                <p className="muted-text">
-                  Nadie verá por quién votaste. Esperando a los demás...
-                </p>
+                <div className="phone-wait-icon icon-pine">
+                  <Vote size={32} strokeWidth={2.3} />
+                </div>
+                <h3>Voto secreto enviado</h3>
+                <p className="muted-text">Esperando a que voten los demás...</p>
               </div>
             ) : (
               <div className="vote-list">
@@ -435,7 +471,7 @@ export function PlayerView({ initialRoom = '', onBack }) {
                       <span>
                         {p.name} {p.id === view.me.id ? '(Tú)' : ''}
                       </span>
-                      <span className="vote-arrow">Elegir 🎅</span>
+                      <span className="vote-arrow">Elegir</span>
                     </button>
                   ))}
               </div>
@@ -448,9 +484,10 @@ export function PlayerView({ initialRoom = '', onBack }) {
           <div className="phone-section">
             {view.isSanta ? (
               <>
-                <span className="phase-tag">🎅 ¡ERES EL SANTA DE TURNO!</span>
-                <h3>Elige 3 regalos para subir al trineo ({selectedIds.length}/3)</h3>
-                <p className="muted-text">Tómate el tiempo que quieras para leerlos todos.</p>
+                <h3>Elige 3 regalos para el trineo ({selectedIds.length}/3)</h3>
+                <p className="muted-text">
+                  Eres el Santa de Turno. Tómate el tiempo que quieras para leerlos.
+                </p>
 
                 <div className="pick-list">
                   {view.santaOptions.map((opt) => {
@@ -463,7 +500,13 @@ export function PlayerView({ initialRoom = '', onBack }) {
                         onClick={() => togglePick(opt.id)}
                       >
                         <span>“{opt.text}”</span>
-                        <span className="pick-check">{active ? <Check size={18} /> : '+'}</span>
+                        <span className="pick-check">
+                          {active ? (
+                            <Check size={16} strokeWidth={2.8} />
+                          ) : (
+                            <Plus size={16} strokeWidth={2.4} />
+                          )}
+                        </span>
                       </button>
                     );
                   })}
@@ -475,7 +518,7 @@ export function PlayerView({ initialRoom = '', onBack }) {
                     className={`coal-toggle ${santaCoal ? 'coal-toggle-on' : ''}`}
                     onClick={() => setSantaCoal((v) => !v)}
                   >
-                    <Flame size={18} />
+                    <Flame size={18} strokeWidth={2.3} />
                     <span>
                       {santaCoal
                         ? 'Sabotearás este envío como Santa'
@@ -490,19 +533,21 @@ export function PlayerView({ initialRoom = '', onBack }) {
                   disabled={selectedIds.length < Math.min(3, view.santaOptions.length)}
                   onClick={submitSantaPick}
                 >
-                  Subir {selectedIds.length} regalos al Trineo 🛷
+                  <Gift size={18} strokeWidth={2.3} /> Subir {selectedIds.length} regalos al trineo
                 </button>
               </>
             ) : (
               <div className="phone-wait">
-                <div className="wait-emoji">🎅📋</div>
-                <h2>{view.santaName} es el Santa de Turno</h2>
+                <div className="phone-wait-icon icon-santa">
+                  <Crown size={34} strokeWidth={2.2} />
+                </div>
+                <h2>{view.santaName} es Santa de Turno</h2>
                 <p className="muted-text">
                   Está eligiendo 3 regalos en secreto.{' '}
-                  <strong>Ahorita no tienes que hacer nada</strong> — ¡mira la pantalla principal!
+                  <strong>Ahorita no tienes que hacer nada</strong> — mira la pantalla principal.
                 </p>
                 <div className="idle-chip">
-                  <Snowflake size={16} /> Esperando a Santa...
+                  <Snowflake size={16} strokeWidth={2.2} /> Esperando a Santa...
                 </div>
               </div>
             )}
@@ -512,23 +557,35 @@ export function PlayerView({ initialRoom = '', onBack }) {
         {/* ================= FASE 3: REVELACIÓN ================= */}
         {!isDead && view.phase === PHASES.REVEAL && (
           <div className="phone-wait">
-            <div className="wait-emoji">
-              {view.revealStep === 'RESULT'
-                ? view.lastRoundExploded
-                  ? '💣👹'
-                  : '⭐🎅'
-                : '📺✨'}
+            <div
+              className={`phone-wait-icon ${
+                view.revealStep === 'RESULT'
+                  ? view.lastRoundExploded
+                    ? 'icon-grinch'
+                    : 'icon-pine'
+                  : ''
+              }`}
+            >
+              {view.revealStep === 'RESULT' ? (
+                view.lastRoundExploded ? (
+                  <Flame size={34} strokeWidth={2.3} />
+                ) : (
+                  <Sparkles size={34} strokeWidth={2.3} />
+                )
+              ) : (
+                <Tv size={34} strokeWidth={2.2} />
+              )}
             </div>
             <h2>
               {view.revealStep === 'RESULT'
                 ? view.lastRoundExploded
                   ? '¡Hubo carbón en el envío!'
                   : '¡Envío limpio para Santa!'
-                : '¡Mira la pantalla principal!'}
+                : 'Mira la pantalla principal'}
             </h2>
             <p className="muted-text">
               {view.revealStep === 'RESULT'
-                ? '¿Ya sabes quién es el Grinch? Puedes convocar reunión abajo.'
+                ? '¿Sospechas de alguien? Puedes convocar una reunión abajo.'
                 : 'Se están revelando los 3 regalos elegidos por Santa...'}
             </p>
           </div>
@@ -538,15 +595,17 @@ export function PlayerView({ initialRoom = '', onBack }) {
         {!isDead && view.phase === PHASES.MEETING && view.meeting && (
           <div className="phone-section">
             <div className="meeting-phone-banner">
-              <Bell size={18} /> Reunión convocada por {view.meeting.callerName}
+              <Bell size={18} strokeWidth={2.4} /> Reunión convocada por {view.meeting.callerName}
             </div>
             <h3>¿A quién expulsamos del Taller?</h3>
             <TimerBar timerEnd={view.timerEnd} totalSeconds={60} />
 
             {view.meeting.hasVoted ? (
               <div className="phone-wait compact">
-                <div className="wait-emoji">🗳️✅</div>
-                <h3>¡Voto registrado!</h3>
+                <div className="phone-wait-icon icon-pine">
+                  <Check size={32} strokeWidth={2.6} />
+                </div>
+                <h3>Voto registrado</h3>
                 <p className="muted-text">Esperando a que voten los demás...</p>
               </div>
             ) : (
@@ -573,7 +632,7 @@ export function PlayerView({ initialRoom = '', onBack }) {
                   className="vote-item vote-skip"
                   onClick={() => castVote('SKIP')}
                 >
-                  <span>🤷‍♂️ Saltar voto (no sacar a nadie)</span>
+                  <span>Saltar voto (no sacar a nadie)</span>
                 </button>
               </div>
             )}
@@ -583,7 +642,9 @@ export function PlayerView({ initialRoom = '', onBack }) {
         {/* ================= RESULTADO DE REUNIÓN ================= */}
         {view.phase === PHASES.MEETING_RESULT && (
           <div className="phone-wait">
-            <div className="wait-emoji">📺🔔</div>
+            <div className="phone-wait-icon">
+              <Tv size={34} strokeWidth={2.2} />
+            </div>
             <h2>Mira la pantalla principal</h2>
             <p className="muted-text">Se está revelando el resultado de la votación...</p>
           </div>
@@ -592,16 +653,26 @@ export function PlayerView({ initialRoom = '', onBack }) {
         {/* ================= FIN DEL JUEGO ================= */}
         {view.phase === PHASES.GAME_OVER && (
           <div className="phone-wait">
-            <div className="wait-emoji">{view.winner === 'SANTA' ? '🎅🏆' : '👹🎄'}</div>
+            <div
+              className={`phone-wait-icon ${
+                view.winner === 'SANTA' ? 'icon-santa' : 'icon-grinch'
+              }`}
+            >
+              {view.winner === 'SANTA' ? (
+                <Crown size={34} strokeWidth={2.3} />
+              ) : (
+                <ShieldAlert size={34} strokeWidth={2.3} />
+              )}
+            </div>
             <h2>
               {view.winner === 'SANTA' ? '¡Ganó Santa!' : '¡El Grinch se robó la posada!'}
             </h2>
             <p className="muted-text">{view.winReason}</p>
-            <p className="muted-text">Mira el replay de sabotajes en la pantalla principal.</p>
+            <p className="muted-text">Revisa el replay de sabotajes en la pantalla principal.</p>
           </div>
         )}
 
-        {/* BOTÓN DE REUNIÓN DE EMERGENCIA (disponible en cualquier momento válido) */}
+        {/* BOTÓN DE REUNIÓN DE EMERGENCIA */}
         {view.canCallMeeting && (
           <div className="meeting-footer">
             <button
@@ -609,7 +680,7 @@ export function PlayerView({ initialRoom = '', onBack }) {
               className={`btn-meeting ${confirmMeeting ? 'btn-meeting-confirm' : ''}`}
               onClick={handleCallMeeting}
             >
-              <Bell size={18} />
+              <Bell size={18} strokeWidth={2.3} />
               {confirmMeeting
                 ? '¿Seguro? Toca otra vez para sonar la alarma'
                 : 'Convocar Reunión (1 uso)'}
