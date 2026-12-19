@@ -194,3 +194,32 @@ export function GiftBoxIcon({ size = 44, color = '#E63946', ribbon = '#FBBF24' }
     </svg>
   );
 }
+
+/**
+ * Personajes animados minimalistas generados con Nano Banana (PNG transparentes)
+ */
+export function SantaCharacter({ size = 120, className = '' }) {
+  return (
+    <img
+      src="/characters/santa.png"
+      alt="Santa Claus"
+      width={size}
+      height={size}
+      className={`char-art char-santa ${className}`}
+      draggable="false"
+    />
+  );
+}
+
+export function GrinchCharacter({ size = 120, className = '' }) {
+  return (
+    <img
+      src="/characters/grinch.png"
+      alt="El Grinch"
+      width={size}
+      height={size}
+      className={`char-art char-grinch ${className}`}
+      draggable="false"
+    />
+  );
+}

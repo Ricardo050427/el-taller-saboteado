@@ -6,6 +6,8 @@ import {
   HangingOrnaments,
   FestiveBells,
   WinterLandscape,
+  SantaCharacter,
+  GrinchCharacter,
 } from './components/FestiveArt';
 
 function getRoomFromUrl() {
@@ -40,13 +42,19 @@ export default function App() {
 
       <div className="home-container phase-enter">
         <FestiveBells />
-        <div className="home-script">Posada en Vivo</div>
-        <h1 className="home-title">
-          El Taller{' '}
-          <span className="ribbon-banner">
-            <span>Saboteado</span>
-          </span>
-        </h1>
+        <div className="home-hero-row">
+          <SantaCharacter size={126} className="home-mascot-left" />
+          <div className="home-hero-center">
+            <div className="home-script">Posada en Vivo</div>
+            <h1 className="home-title">
+              El Taller{' '}
+              <span className="ribbon-banner">
+                <span>Saboteado</span>
+              </span>
+            </h1>
+          </div>
+          <GrinchCharacter size={126} className="home-mascot-right" />
+        </div>
         <p className="home-subtitle">
           Santa contra el Grinch en la misma sala. Proyecta la pantalla principal en la TV y que
           todos jueguen desde su celular.

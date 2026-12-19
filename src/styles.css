@@ -2740,3 +2740,106 @@ button, input, textarea, select {
     animation: none !important;
   }
 }
+
+/* ==========================================================================
+   PERSONAJES ANIMADOS (SANTA & GRINCH MINIMALISTAS)
+   ========================================================================== */
+.char-art {
+  display: block;
+  object-fit: contain;
+  user-select: none;
+  pointer-events: none;
+  filter: drop-shadow(0 12px 20px rgba(6, 28, 62, 0.22));
+}
+
+.char-santa {
+  animation: santaBob 2.9s ease-in-out infinite;
+}
+
+.char-grinch {
+  animation: grinchSneak 2.6s ease-in-out infinite;
+}
+
+@keyframes santaBob {
+  0%, 100% {
+    transform: translateY(0) rotate(-1.5deg);
+  }
+  50% {
+    transform: translateY(-7px) rotate(1.8deg);
+  }
+}
+
+@keyframes grinchSneak {
+  0%, 100% {
+    transform: translateY(0) rotate(2deg) scale(1);
+  }
+  50% {
+    transform: translateY(-6px) rotate(-3deg) scale(1.03);
+  }
+}
+
+.score-char {
+  animation: none;
+  filter: drop-shadow(0 2px 4px rgba(6, 28, 62, 0.16));
+}
+
+.home-hero-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  margin-bottom: 6px;
+}
+
+.home-hero-center {
+  flex: 0 1 auto;
+}
+
+.suspense-versus {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 24px;
+}
+
+.versus-badge {
+  font-family: 'Bricolage Grotesque', sans-serif;
+  font-size: 2rem;
+  font-weight: 800;
+  color: var(--gold-bright);
+  background: rgba(0, 0, 0, 0.25);
+  padding: 10px 20px;
+  border-radius: var(--radius-pill);
+  border: 2px solid rgba(255, 255, 255, 0.35);
+}
+
+.verdict-char-stage {
+  animation: verdictPop 460ms var(--ease-spring) both;
+}
+
+.winner-char-wrap {
+  margin-bottom: -6px;
+}
+
+@media (max-width: 680px) {
+  .home-mascot-left,
+  .home-mascot-right {
+    width: 74px;
+    height: 74px;
+  }
+  .home-hero-row {
+    gap: 8px;
+  }
+  .suspense-versus img {
+    width: 112px;
+    height: 112px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .char-santa,
+  .char-grinch,
+  .verdict-char-stage {
+    animation: none !important;
+  }
+}

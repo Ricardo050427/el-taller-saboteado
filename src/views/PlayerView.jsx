@@ -30,7 +30,12 @@ import { compressSelfie } from '../utils/photo';
 import { Avatar } from '../components/Avatar';
 import { TimerBar } from '../components/TimerBar';
 import { DrawingPad } from '../components/DrawingPad';
-import { WinterLandscape, GiftBoxIcon } from '../components/FestiveArt';
+import {
+  WinterLandscape,
+  GiftBoxIcon,
+  SantaCharacter,
+  GrinchCharacter,
+} from '../components/FestiveArt';
 
 function getOrCreatePlayerId() {
   const key = 'taller_saboteado_player_id';
@@ -467,13 +472,7 @@ export function PlayerView({ initialRoom = '', onBack }) {
         {/* ================= REVELACIÓN DE ROL ================= */}
         {view.phase === PHASES.ROLE_REVEAL && (
           <div className="phone-wait">
-            <div className={`phone-wait-icon ${isGrinch ? 'icon-grinch' : 'icon-pine'}`}>
-              {isGrinch ? (
-                <Flame size={34} strokeWidth={2.3} />
-              ) : (
-                <Sparkles size={34} strokeWidth={2.3} />
-              )}
-            </div>
+            {isGrinch ? <GrinchCharacter size={136} /> : <SantaCharacter size={136} />}
             <h2>{isGrinch ? '¡Eres el Grinch!' : '¡Eres Duende de Santa!'}</h2>
             <p className="muted-text">
               {isGrinch
@@ -879,17 +878,11 @@ export function PlayerView({ initialRoom = '', onBack }) {
         {/* ================= FIN DEL JUEGO ================= */}
         {view.phase === PHASES.GAME_OVER && (
           <div className="phone-wait">
-            <div
-              className={`phone-wait-icon ${
-                view.winner === 'SANTA' ? 'icon-santa' : 'icon-grinch'
-              }`}
-            >
-              {view.winner === 'SANTA' ? (
-                <Crown size={34} strokeWidth={2.3} />
-              ) : (
-                <ShieldAlert size={34} strokeWidth={2.3} />
-              )}
-            </div>
+            {view.winner === 'SANTA' ? (
+              <SantaCharacter size={142} />
+            ) : (
+              <GrinchCharacter size={142} />
+            )}
             <h2>
               {view.winner === 'SANTA' ? '¡Ganó Santa!' : '¡El Grinch se robó la posada!'}
             </h2>

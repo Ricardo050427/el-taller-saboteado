@@ -66,6 +66,8 @@ import {
   HangingOrnaments,
   WinterLandscape,
   GiftBoxIcon,
+  SantaCharacter,
+  GrinchCharacter,
 } from '../components/FestiveArt';
 
 function ModeIcon({ mode, size = 18 }) {
@@ -632,8 +634,10 @@ export function HostView({ onBack }) {
       {state.phase === PHASES.REVEAL && state.revealStep === REVEAL_STEPS.SUSPENSE && (
         <div className="fullscreen-verdict fullscreen-suspense">
           <div className="verdict-flash-inner">
-            <div className="verdict-flash-icon suspense-icon-pulse">
-              <Search size={72} strokeWidth={2.4} />
+            <div className="suspense-versus">
+              <SantaCharacter size={160} />
+              <span className="versus-badge">VS</span>
+              <GrinchCharacter size={160} />
             </div>
             <h1>Revisando el trineo...</h1>
             <p>¿Se salva Santa o habrá carbón del Grinch?</p>
@@ -649,11 +653,11 @@ export function HostView({ onBack }) {
           }`}
         >
           <div className="verdict-flash-inner">
-            <div className="verdict-flash-icon">
+            <div className="verdict-char-stage">
               {state.lastRoundExploded ? (
-                <Flame size={76} strokeWidth={2.4} />
+                <GrinchCharacter size={220} />
               ) : (
-                <Sparkles size={76} strokeWidth={2.4} />
+                <SantaCharacter size={220} />
               )}
             </div>
             <h1>
@@ -682,6 +686,7 @@ export function HostView({ onBack }) {
         {state.phase !== PHASES.LOBBY && (
           <div className="scoreboard-pill">
             <div className="score-side santa-side">
+              <SantaCharacter size={32} className="score-char" />
               <span>Santa</span>
               <div className="score-dots">
                 {Array.from({ length: state.santaTarget }).map((_, i) => (
@@ -717,6 +722,7 @@ export function HostView({ onBack }) {
                 ))}
               </div>
               <span>Grinch</span>
+              <GrinchCharacter size={32} className="score-char" />
             </div>
           </div>
         )}
@@ -1386,8 +1392,12 @@ export function HostView({ onBack }) {
         {state.phase === PHASES.GAME_OVER && (
           <div className="gameover-layout phase-enter" key="gameover">
             <section className="snow-card winner-hero">
-              <div className="winner-crown">
-                <Crown size={40} strokeWidth={2.3} />
+              <div className="winner-char-wrap">
+                {state.winner === 'SANTA' ? (
+                  <SantaCharacter size={165} />
+                ) : (
+                  <GrinchCharacter size={165} />
+                )}
               </div>
               <h1 className="winner-title">
                 {state.winner === 'SANTA'
