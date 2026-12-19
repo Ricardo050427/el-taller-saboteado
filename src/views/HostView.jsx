@@ -22,7 +22,8 @@ import {
   createInitialState,
   assignRoles,
   startWritingRound,
-  startSantaPicking,
+  startSantaVote,
+  resolveSantaVote,
   getSantaCandidates,
   finalizeSantaPick,
   checkScoreWinner,
@@ -182,7 +183,26 @@ export function HostView({ onBack }) {
             const aliveCount = prev.players.filter((p) => p.alive).length;
             const nextState = { ...prev, submissions: nextSubs };
             if (nextSubs.length >= aliveCount) {
-              return startSantaPicking(nextState);
+              return startSantaVote(nextState);
+            }
+            return nextState;
+          });
+          return;
+        }
+
+        if (msg.type === 'VOTE_SANTA') {
+          if (current.phase !== PHASES.SANTA_VOTE) return;
+          const voter = current.players.find((p) => p.id === msg.playerId);
+          if (!voter || !voter.alive) return;
+          soundFX.pop();
+
+          updateState((prev) => {
+            if (prev.phase !== PHASES.SANTA_VOTE) return prev;
+            const nextVotes = { ...(prev.santaVotes || {}), [msg.playerId]: msg.targetId };
+            const aliveCount = prev.players.filter((p) => p.alive).length;
+            const nextState = { ...prev, santaVotes: nextVotes };
+            if (Object.keys(nextVotes).length >= aliveCount) {
+              return resolveSantaVote(nextState);
             }
             return nextState;
           });
@@ -244,9 +264,9 @@ export function HostView({ onBack }) {
       if (cur.phase === PHASES.ROLE_REVEAL) {
         updateState((prev) => startWritingRound(prev));
       } else if (cur.phase === PHASES.WRITING) {
-        updateState((prev) => startSantaPicking(prev));
-      } else if (cur.phase === PHASES.SANTA_PICKING) {
-        updateState((prev) => finalizeSantaPick(prev, [], false));
+        updateState((prev) => startSantaVote(prev));
+      } else if (cur.phase === PHASES.SANTA_VOTE) {
+        updateState((prev) => resolveSantaVote(prev));
       } else if (cur.phase === PHASES.MEETING) {
         updateState((prev) => resolveMeetingVotes(prev));
       }
@@ -317,9 +337,31 @@ export function HostView({ onBack }) {
             ];
             const aliveCount = prev.players.filter((p) => p.alive).length;
             const nextState = { ...prev, submissions: nextSubs };
-            return nextSubs.length >= aliveCount ? startSantaPicking(nextState) : nextState;
+            return nextSubs.length >= aliveCount ? startSantaVote(nextState) : nextState;
           });
         }, 1200 + idx * 700)
+      );
+      return () => timers.forEach(clearTimeout);
+    }
+
+    if (state.phase === PHASES.SANTA_VOTE) {
+      const unvotedBots = bots.filter((b) => !state.santaVotes?.[b.id]);
+      if (unvotedBots.length === 0) return;
+      const timers = unvotedBots.map((bot, idx) =>
+        setTimeout(() => {
+          updateState((prev) => {
+            if (prev.phase !== PHASES.SANTA_VOTE) return prev;
+            if (prev.santaVotes?.[bot.id]) return prev;
+            const alive = prev.players.filter((p) => p.alive);
+            if (alive.length === 0) return prev;
+            const target = alive[Math.floor(Math.random() * alive.length)];
+            const nextVotes = { ...(prev.santaVotes || {}), [bot.id]: target.id };
+            const nextState = { ...prev, santaVotes: nextVotes };
+            return Object.keys(nextVotes).length >= alive.length
+              ? resolveSantaVote(nextState)
+              : nextState;
+          });
+        }, 1100 + idx * 450)
       );
       return () => timers.forEach(clearTimeout);
     }
@@ -362,7 +404,16 @@ export function HostView({ onBack }) {
       );
       return () => timers.forEach(clearTimeout);
     }
-  }, [state.phase, state.round, state.santaId, state.players, state.submissions, state.meeting, updateState]);
+  }, [
+    state.phase,
+    state.round,
+    state.santaId,
+    state.players,
+    state.submissions,
+    state.santaVotes,
+    state.meeting,
+    updateState,
+  ]);
 
   // Acciones del Host
   const addBot = () => {
@@ -678,10 +729,38 @@ export function HostView({ onBack }) {
           </div>
         )}
 
-        {/* ================= FASE 2: SANTA ELIGE 3 ================= */}
+        {/* ================= FASE 1.5: VOTACIÓN SECRETA DE SANTA DE TURNO ================= */}
+        {state.phase === PHASES.SANTA_VOTE && (
+          <div className="center-stage glass-card">
+            <span className="phase-tag">RONDA {state.round} · ELECCIÓN DE SANTA</span>
+            <div className="big-emoji">🗳️🎅</div>
+            <h1 className="stage-title">¿Quién será el Santa de Turno?</h1>
+            <p className="stage-subtitle">
+              Vota en secreto desde tu celular por alguien en quien confíes para elegir los 3
+              regalos del trineo. <strong>Nadie ve los votos de nadie.</strong>
+            </p>
+            <TimerBar
+              timerEnd={state.timerEnd}
+              totalSeconds={state.settings.santaVoteSeconds || 25}
+              onTickLow={() => soundFX.tick()}
+            />
+            <div className="tip-pill">
+              🗳️ <strong>{Object.keys(state.santaVotes || {}).length}</strong> de{' '}
+              <strong>{alivePlayers.length}</strong> votos secretos recibidos
+            </div>
+            <button
+              className="btn-secondary"
+              onClick={() => updateState((prev) => resolveSantaVote(prev))}
+            >
+              Cerrar votación ahora
+            </button>
+          </div>
+        )}
+
+        {/* ================= FASE 2: SANTA ELIGE 3 (SIN LÍMITE DE TIEMPO) ================= */}
         {state.phase === PHASES.SANTA_PICKING && (
           <div className="center-stage glass-card">
-            <span className="phase-tag">SANTA DE TURNO</span>
+            <span className="phase-tag">SANTA DE TURNO ELEGIDO</span>
             <div className="santa-spotlight">
               <Avatar avatarId={santaPlayer?.avatarId} size="xl" />
               <div className="santa-hat-badge">🎅</div>
@@ -689,13 +768,8 @@ export function HostView({ onBack }) {
             <h1 className="stage-title">{santaPlayer?.name} es el Santa de Turno</h1>
             <p className="stage-subtitle">
               Está leyendo todas las ideas en secreto y eligiendo las <strong>3 mejores</strong>{' '}
-              para subir al trineo...
+              para subir al trineo... <em>(sin límite de tiempo)</em>
             </p>
-            <TimerBar
-              timerEnd={state.timerEnd}
-              totalSeconds={state.settings.pickingSeconds}
-              onTickLow={() => soundFX.tick()}
-            />
             <div className="tip-pill">
               💡 Recuerda: en cualquier momento alguien puede tocar <strong>🔔 Convocar Reunión</strong> en su cel.
             </div>

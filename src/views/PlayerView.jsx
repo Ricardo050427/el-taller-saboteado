@@ -160,6 +160,14 @@ export function PlayerView({ initialRoom = '', onBack }) {
     });
   };
 
+  const voteSanta = (targetId) => {
+    netRef.current?.send({
+      type: 'VOTE_SANTA',
+      playerId,
+      targetId,
+    });
+  };
+
   // ================= PANTALLA DE INGRESO =================
   if (!joined || !view) {
     return (
@@ -397,14 +405,52 @@ export function PlayerView({ initialRoom = '', onBack }) {
           </div>
         )}
 
-        {/* ================= FASE 2: SANTA ELIGE 3 ================= */}
+        {/* ================= FASE 1.5: VOTAR SANTA DE TURNO ================= */}
+        {!isDead && view.phase === PHASES.SANTA_VOTE && (
+          <div className="phone-section">
+            <span className="phase-tag">RONDA {view.round} · VOTO SECRETO</span>
+            <h3>¿Quién quieres que sea el Santa de Turno?</h3>
+            <TimerBar timerEnd={view.timerEnd} totalSeconds={25} />
+
+            {view.hasVotedSanta ? (
+              <div className="phone-wait compact">
+                <div className="wait-emoji">🗳️🤫</div>
+                <h3>¡Voto secreto enviado!</h3>
+                <p className="muted-text">
+                  Nadie verá por quién votaste. Esperando a los demás...
+                </p>
+              </div>
+            ) : (
+              <div className="vote-list">
+                {view.players
+                  .filter((p) => p.alive)
+                  .map((p) => (
+                    <button
+                      type="button"
+                      key={p.id}
+                      className="vote-item"
+                      onClick={() => voteSanta(p.id)}
+                    >
+                      <Avatar avatarId={p.avatarId} size="sm" />
+                      <span>
+                        {p.name} {p.id === view.me.id ? '(Tú)' : ''}
+                      </span>
+                      <span className="vote-arrow">Elegir 🎅</span>
+                    </button>
+                  ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ================= FASE 2: SANTA ELIGE 3 (SIN TIEMPO) ================= */}
         {!isDead && view.phase === PHASES.SANTA_PICKING && (
           <div className="phone-section">
             {view.isSanta ? (
               <>
                 <span className="phase-tag">🎅 ¡ERES EL SANTA DE TURNO!</span>
                 <h3>Elige 3 regalos para subir al trineo ({selectedIds.length}/3)</h3>
-                <TimerBar timerEnd={view.timerEnd} totalSeconds={35} />
+                <p className="muted-text">Tómate el tiempo que quieras para leerlos todos.</p>
 
                 <div className="pick-list">
                   {view.santaOptions.map((opt) => {

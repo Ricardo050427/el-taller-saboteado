@@ -4,6 +4,7 @@ export const PHASES = {
   LOBBY: 'LOBBY',
   ROLE_REVEAL: 'ROLE_REVEAL',
   WRITING: 'WRITING',
+  SANTA_VOTE: 'SANTA_VOTE',
   SANTA_PICKING: 'SANTA_PICKING',
   REVEAL: 'REVEAL',
   MEETING: 'MEETING',
@@ -22,7 +23,7 @@ export function createInitialState(roomCode) {
     settings: {
       grinchCount: 'auto', // 'auto' | 1 | 2
       writingSeconds: 45,
-      pickingSeconds: 35,
+      santaVoteSeconds: 25,
       meetingSeconds: 60,
       targetScore: 3,
     },
@@ -30,6 +31,7 @@ export function createInitialState(roomCode) {
     usedPrompts: [],
     currentPrompt: '',
     santaHistory: [], // playerIds who already were Santa de Turno
+    santaVotes: {}, // { [voterId]: targetPlayerId }
     santaId: null,
     submissions: [], // { id, playerId, text, hasCoal }
     selectedSubmissionIds: [], // 3 ids chosen by Santa
@@ -90,6 +92,7 @@ export function startWritingRound(state) {
     currentPrompt: prompt,
     usedPrompts: [...state.usedPrompts, prompt],
     santaId: null,
+    santaVotes: {},
     submissions: [],
     selectedSubmissionIds: [],
     santaAddedCoal: false,
@@ -121,7 +124,7 @@ export function pickNextSanta(state) {
   };
 }
 
-export function startSantaPicking(state) {
+export function startSantaVote(state) {
   // Asegurar que todos los jugadores vivos tengan una respuesta (si alguien no alcanzó, poner una automática)
   const alivePlayers = state.players.filter((p) => p.alive);
   const existingPlayerIds = new Set(state.submissions.map((s) => s.playerId));
@@ -139,16 +142,55 @@ export function startSantaPicking(state) {
     }
   });
 
-  const picked = pickNextSanta(state);
+  return {
+    ...state,
+    phase: PHASES.SANTA_VOTE,
+    submissions: shuffle(fallbackSubmissions),
+    santaVotes: {},
+    santaId: null,
+    timerEnd: Date.now() + (state.settings.santaVoteSeconds || 25) * 1000,
+  };
+}
+
+export function resolveSantaVote(state) {
+  const alivePlayers = state.players.filter((p) => p.alive);
+  if (alivePlayers.length === 0) return state;
+
+  const tally = {};
+  Object.values(state.santaVotes || {}).forEach((targetId) => {
+    if (alivePlayers.some((p) => p.id === targetId)) {
+      tally[targetId] = (tally[targetId] || 0) + 1;
+    }
+  });
+
+  let maxVotes = 0;
+  let leaders = [];
+  Object.entries(tally).forEach(([targetId, count]) => {
+    if (count > maxVotes) {
+      maxVotes = count;
+      leaders = [targetId];
+    } else if (count === maxVotes) {
+      leaders.push(targetId);
+    }
+  });
+
+  const pool = leaders.length > 0 ? leaders : alivePlayers.map((p) => p.id);
+  const chosenId = pool[Math.floor(Math.random() * pool.length)];
+
+  return startSantaPicking(state, chosenId);
+}
+
+export function startSantaPicking(state, forcedSantaId = null) {
+  const chosenId = forcedSantaId || pickNextSanta(state)?.santaId || null;
   return {
     ...state,
     phase: PHASES.SANTA_PICKING,
-    submissions: shuffle(fallbackSubmissions),
-    santaId: picked ? picked.santaId : null,
-    santaHistory: picked ? picked.santaHistory : state.santaHistory,
+    santaId: chosenId,
+    santaHistory: chosenId ? [...state.santaHistory, chosenId] : state.santaHistory,
     selectedSubmissionIds: [],
     santaAddedCoal: false,
-    timerEnd: Date.now() + state.settings.pickingSeconds * 1000,
+    // El Santa de Turno NO tiene límite de tiempo para elegir
+    timerEnd: null,
   };
 }
 
@@ -351,15 +393,18 @@ export function continueAfterMeeting(state) {
   if (prev === PHASES.REVEAL) {
     return startWritingRound(cleanState);
   }
+  if (prev === PHASES.SANTA_VOTE) {
+    return startSantaVote(cleanState);
+  }
   if (prev === PHASES.SANTA_PICKING) {
     const santaStillAlive = cleanState.players.find((p) => p.id === cleanState.santaId)?.alive;
     if (!santaStillAlive) {
-      return startSantaPicking(cleanState);
+      return startSantaVote(cleanState);
     }
     return {
       ...cleanState,
       phase: PHASES.SANTA_PICKING,
-      timerEnd: Date.now() + cleanState.settings.pickingSeconds * 1000,
+      timerEnd: null,
     };
   }
   // Si fue durante WRITING, reanudar WRITING con tiempo fresco
@@ -401,6 +446,7 @@ export function buildPlayerView(state, playerId) {
     me.alive &&
     !me.usedMeeting &&
     (state.phase === PHASES.WRITING ||
+      state.phase === PHASES.SANTA_VOTE ||
       state.phase === PHASES.SANTA_PICKING ||
       (state.phase === PHASES.REVEAL && state.revealStep === 'RESULT'));
 
@@ -429,6 +475,7 @@ export function buildPlayerView(state, playerId) {
     isSanta,
     santaName: santaPlayer?.name || '',
     hasSubmitted: Boolean(mySubmission),
+    hasVotedSanta: Boolean(state.santaVotes?.[playerId]),
     santaOptions,
     canCallMeeting,
     players: state.players.map((p) => ({
