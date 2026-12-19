@@ -15,7 +15,7 @@ export function DrawingPad({ onChange }) {
   const strokesRef = useRef([]); // [{ color, width, points: [{x,y}] }]
   const currentStrokeRef = useRef(null);
   const [color, setColor] = useState(COLORS[0].hex);
-  const [brushSize, setBrushSize] = useState(5);
+  const [brushSize, setBrushSize] = useState(8);
   const [hasInk, setHasInk] = useState(false);
 
   const redraw = () => {
@@ -59,8 +59,8 @@ export function DrawingPad({ onChange }) {
       onChange?.('');
       return;
     }
-    // Exportar a JPEG ligero (~8-12 KB) para envío instantáneo por WebSocket
-    onChange?.(canvas.toDataURL('image/jpeg', 0.72));
+    // Exportar a JPEG nítido de 640x480 (~16-24 KB) para verse grande en la TV
+    onChange?.(canvas.toDataURL('image/jpeg', 0.82));
   };
 
   const getPoint = (e) => {
@@ -117,8 +117,8 @@ export function DrawingPad({ onChange }) {
       <div className="draw-canvas-wrap">
         <canvas
           ref={canvasRef}
-          width={320}
-          height={240}
+          width={640}
+          height={480}
           className="draw-canvas"
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
@@ -145,16 +145,16 @@ export function DrawingPad({ onChange }) {
         <div className="draw-tools-right">
           <button
             type="button"
-            className={`brush-btn ${brushSize === 4 ? 'brush-active' : ''}`}
-            onClick={() => setBrushSize(4)}
+            className={`brush-btn ${brushSize === 8 ? 'brush-active' : ''}`}
+            onClick={() => setBrushSize(8)}
             title="Pincel fino"
           >
             <span className="brush-dot brush-sm" />
           </button>
           <button
             type="button"
-            className={`brush-btn ${brushSize === 8 ? 'brush-active' : ''}`}
-            onClick={() => setBrushSize(8)}
+            className={`brush-btn ${brushSize === 16 ? 'brush-active' : ''}`}
+            onClick={() => setBrushSize(16)}
             title="Pincel grueso"
           >
             <span className="brush-dot brush-lg" />

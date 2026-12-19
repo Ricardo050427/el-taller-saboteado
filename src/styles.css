@@ -2843,3 +2843,274 @@ button, input, textarea, select {
     animation: none !important;
   }
 }
+
+/* ==========================================================================
+   SHOWCASE MEDIA EN GRANDE + CAJA DE REGALO QUE SE ABRE + APAGÓN Y CORTINILLA
+   ========================================================================== */
+.showcase-right-media {
+  padding: 0;
+  background: #ffffff;
+  overflow: hidden;
+}
+
+.showcase-mode-float {
+  position: absolute;
+  top: 16px;
+  left: 16px;
+  z-index: 4;
+  box-shadow: 0 6px 14px rgba(15, 41, 74, 0.14);
+}
+
+.showcase-drawing-full {
+  width: 100%;
+  height: 100%;
+  min-height: 430px;
+  max-height: 540px;
+  object-fit: contain;
+  display: block;
+  padding: 20px 18px 14px;
+  background: #ffffff;
+}
+
+.showcase-photo-full {
+  width: 100%;
+  height: 100%;
+  min-height: 440px;
+  max-height: 540px;
+  object-fit: cover;
+  display: block;
+}
+
+/* CAJA DE REGALO LITERAL CON TAPA QUE SALE VOLANDO */
+.gift-stage-slot {
+  position: relative;
+  min-height: 290px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+
+.gift-box-closed {
+  width: 100%;
+  height: 270px;
+  padding: 0;
+  overflow: visible;
+  display: flex;
+  flex-direction: column;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  animation: giftWiggle 1.8s ease-in-out infinite;
+}
+
+@keyframes giftWiggle {
+  0%, 100% { transform: rotate(0deg) scale(1); }
+  25% { transform: rotate(-1.5deg) scale(1.01); }
+  75% { transform: rotate(1.5deg) scale(1.01); }
+}
+
+.gift-lid,
+.flying-lid {
+  position: relative;
+  height: 56px;
+  width: 104%;
+  margin-left: -2%;
+  background: linear-gradient(180deg, #ef3b52 0%, #c81e35 100%);
+  border-radius: 14px 14px 8px 8px;
+  box-shadow: 0 8px 18px rgba(15, 41, 74, 0.25);
+  z-index: 3;
+}
+
+.gift-lid-ribbon {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 28px;
+  transform: translateX(-50%);
+  background: var(--gold-bright);
+}
+
+.gift-bow {
+  position: absolute;
+  top: -22px;
+  left: 50%;
+  width: 44px;
+  height: 24px;
+  transform: translateX(-50%);
+  border: 6px solid var(--gold-bright);
+  border-radius: 50% 50% 0 0;
+}
+
+.gift-base {
+  position: relative;
+  flex: 1;
+  background: linear-gradient(180deg, #e12d44 0%, #b51a2e 100%);
+  border-radius: 0 0 22px 22px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: var(--shadow-card);
+  overflow: hidden;
+}
+
+.gift-base-ribbon {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 28px;
+  transform: translateX(-50%);
+  background: var(--gold-bright);
+}
+
+.gift-box-label {
+  position: relative;
+  z-index: 2;
+  background: #ffffff;
+  color: var(--ink);
+  font-family: 'Bricolage Grotesque', sans-serif;
+  font-weight: 800;
+  font-size: 1.05rem;
+  padding: 6px 16px;
+  border-radius: var(--radius-pill);
+  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.2);
+}
+
+.gift-unbox-wrapper {
+  position: relative;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.flying-lid {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  z-index: 10;
+  animation: lidFlyAway 780ms var(--ease-out) forwards;
+}
+
+@keyframes lidFlyAway {
+  0% {
+    opacity: 1;
+    transform: translateY(0) rotate(0deg) scale(1);
+  }
+  45% {
+    opacity: 1;
+    transform: translateY(-78px) rotate(-14deg) scale(1.06);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-150px) rotate(-26deg) scale(0.92);
+  }
+}
+
+.gift-pop-out {
+  opacity: 1;
+  position: relative;
+  z-index: 2;
+  animation: popOutOfGift 700ms var(--ease-spring) both;
+}
+
+@keyframes popOutOfGift {
+  0% {
+    opacity: 0;
+    transform: translateY(84px) scale(0.76);
+  }
+  65% {
+    opacity: 1;
+    transform: translateY(-10px) scale(1.03);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.opened-box-rim {
+  height: 18px;
+  width: 92%;
+  margin: -6px auto 0;
+  background: linear-gradient(90deg, #c81e35 0%, #e12d44 45%, var(--gold-bright) 45%, var(--gold-bright) 55%, #e12d44 55%, #c81e35 100%);
+  border-radius: 0 0 14px 14px;
+  opacity: 0.92;
+  box-shadow: 0 10px 20px rgba(6, 28, 62, 0.25);
+}
+
+/* PANTALLA NEGRA DE SUSPENSO (1.2s) */
+.fullscreen-blackout {
+  background: #04060a;
+  animation: blackoutFade 180ms ease-out both;
+}
+
+@keyframes blackoutFade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.blackout-dots {
+  display: flex;
+  gap: 14px;
+}
+
+.blackout-dots span {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.35);
+  animation: dotPulse 650ms ease-in-out infinite alternate;
+}
+
+.blackout-dots span:nth-child(2) { animation-delay: 160ms; }
+.blackout-dots span:nth-child(3) { animation-delay: 320ms; }
+
+@keyframes dotPulse {
+  from { transform: scale(0.8); opacity: 0.25; }
+  to { transform: scale(1.3); opacity: 0.9; }
+}
+
+/* CORTINILLA TEATRAL QUE SE ABRE DESDE EL CENTRO */
+.verdict-curtain {
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  width: 52vw;
+  background: #04060a;
+  z-index: 1005;
+  pointer-events: none;
+}
+
+.curtain-left {
+  left: 0;
+  animation: curtainOpenLeft 680ms var(--ease-out) forwards;
+}
+
+.curtain-right {
+  right: 0;
+  animation: curtainOpenRight 680ms var(--ease-out) forwards;
+}
+
+@keyframes curtainOpenLeft {
+  0% { transform: translateX(0); }
+  100% { transform: translateX(-105%); }
+}
+
+@keyframes curtainOpenRight {
+  0% { transform: translateX(0); }
+  100% { transform: translateX(105%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gift-box-closed,
+  .flying-lid,
+  .gift-pop-out,
+  .verdict-curtain {
+    animation: none !important;
+  }
+  .verdict-curtain {
+    display: none;
+  }
+}

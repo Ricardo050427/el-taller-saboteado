@@ -23,10 +23,12 @@ export const PHASES = {
 };
 
 export const REVEAL_STEPS = {
+  OPEN_0: 'OPEN_0',
   OPEN_1: 'OPEN_1',
   OPEN_2: 'OPEN_2',
   OPEN_3: 'OPEN_3',
   SUSPENSE: 'SUSPENSE',
+  BLACKOUT: 'BLACKOUT',
   FLASH: 'FLASH',
   RESULT: 'RESULT',
 };
@@ -60,7 +62,7 @@ export function createInitialState(roomCode) {
     showcaseIndex: 0,
     selectedSubmissionIds: [],
     santaAddedCoal: false,
-    revealStep: REVEAL_STEPS.OPEN_1,
+    revealStep: REVEAL_STEPS.OPEN_0,
     lastRoundExploded: false,
     scoreApplied: false,
     history: [],
@@ -165,7 +167,7 @@ export function startWritingRound(state) {
     showcaseIndex: 0,
     selectedSubmissionIds: [],
     santaAddedCoal: false,
-    revealStep: REVEAL_STEPS.OPEN_1,
+    revealStep: REVEAL_STEPS.OPEN_0,
     lastRoundExploded: false,
     scoreApplied: false,
     timerEnd: Date.now() + durationSecs * 1000,
@@ -310,7 +312,7 @@ export function finalizeSantaPick(state, selectedIds, santaAddedCoal = false) {
     phase: PHASES.REVEAL,
     selectedSubmissionIds: validIds,
     santaAddedCoal: actualSantaCoal,
-    revealStep: REVEAL_STEPS.OPEN_1,
+    revealStep: REVEAL_STEPS.OPEN_0,
     lastRoundExploded: exploded,
     scoreApplied: false,
     history: [...state.history, roundLog],

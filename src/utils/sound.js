@@ -54,6 +54,55 @@ class SoundFX {
     this.tone(880, 0.05, 'sine', 0.06, 0);
   }
 
+  giftPop() {
+    // Sonido chispeante de tapa de regalo abriéndose
+    this.tone(330, 0.09, 'triangle', 0.14, 0);
+    this.tone(523.25, 0.12, 'triangle', 0.16, 0.06);
+    this.tone(783.99, 0.18, 'sine', 0.14, 0.12);
+  }
+
+  blackoutSuspense() {
+    // Sonido cinematográfico de tensión grave + subida rápida durante el apagón de 1.2s
+    const ctx = this.init();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    // Sub-bajo profundo descendente (impacto de apagón)
+    const sub = ctx.createOscillator();
+    const subGain = ctx.createGain();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(110, now);
+    sub.frequency.exponentialRampToValueAtTime(42, now + 0.9);
+    subGain.gain.setValueAtTime(0.001, now);
+    subGain.gain.exponentialRampToValueAtTime(0.32, now + 0.06);
+    subGain.gain.exponentialRampToValueAtTime(0.001, now + 1.15);
+    sub.connect(subGain);
+    subGain.connect(ctx.destination);
+    sub.start(now);
+    sub.stop(now + 1.2);
+
+    // Riser de tensión ascendente hacia la cortinilla
+    const riser = ctx.createOscillator();
+    const riserGain = ctx.createGain();
+    riser.type = 'sawtooth';
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(220, now);
+    filter.frequency.exponentialRampToValueAtTime(1400, now + 1.1);
+
+    riser.frequency.setValueAtTime(130, now);
+    riser.frequency.exponentialRampToValueAtTime(340, now + 1.12);
+    riserGain.gain.setValueAtTime(0.001, now);
+    riserGain.gain.exponentialRampToValueAtTime(0.11, now + 1.05);
+    riserGain.gain.exponentialRampToValueAtTime(0.001, now + 1.18);
+
+    riser.connect(filter);
+    filter.connect(riserGain);
+    riserGain.connect(ctx.destination);
+    riser.start(now);
+    riser.stop(now + 1.2);
+  }
+
   santaChime() {
     // Acorde navideño brillante
     const notes = [523.25, 659.25, 783.99, 1046.5];

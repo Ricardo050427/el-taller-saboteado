@@ -106,7 +106,7 @@ export function PlayerView({ initialRoom = '', onBack }) {
     setJoinError('');
     setPhotoBusy(true);
     try {
-      const dataUrl = await compressSelfie(file, 144, 0.72);
+      const dataUrl = await compressSelfie(file, 360, 0.84);
       setAvatarId(dataUrl);
       try {
         localStorage.setItem('taller_saboteado_photo', dataUrl);
@@ -124,7 +124,7 @@ export function PlayerView({ initialRoom = '', onBack }) {
     if (!file) return;
     setGestureBusy(true);
     try {
-      const dataUrl = await compressSelfie(file, 240, 0.74);
+      const dataUrl = await compressSelfie(file, 420, 0.84);
       setSubmissionImage(dataUrl);
     } catch {
       // Ignorar error de formato

@@ -338,47 +338,69 @@ export function HostView({ onBack }) {
   }, [state.phase, state.timerEnd, updateState]);
 
   // Secuencia cinematográfica de REVEAL:
-  // OPEN_1 -> OPEN_2 -> OPEN_3 -> SUSPENSE -> FLASH (pantalla completa verde/roja) -> RESULT (actualiza marcador)
+  // OPEN_0 (todos cerrados) -> OPEN_1 -> OPEN_2 -> OPEN_3 -> SUSPENSE (rojo/verde) -> BLACKOUT (1.2s negro + audio) -> FLASH (cortinilla) -> RESULT
   useEffect(() => {
     if (state.phase !== PHASES.REVEAL) return;
     const totalGifts = state.selectedSubmissionIds.length;
 
+    if (state.revealStep === REVEAL_STEPS.OPEN_0) {
+      const t = setTimeout(() => {
+        const nextStep = totalGifts >= 1 ? REVEAL_STEPS.OPEN_1 : REVEAL_STEPS.SUSPENSE;
+        updateState((prev) =>
+          prev.phase === PHASES.REVEAL ? { ...prev, revealStep: nextStep } : prev
+        );
+      }, 1300);
+      return () => clearTimeout(t);
+    }
+
     if (state.revealStep === REVEAL_STEPS.OPEN_1) {
-      soundFX.pop();
+      soundFX.giftPop();
       const t = setTimeout(() => {
         const nextStep = totalGifts >= 2 ? REVEAL_STEPS.OPEN_2 : REVEAL_STEPS.SUSPENSE;
         updateState((prev) =>
           prev.phase === PHASES.REVEAL ? { ...prev, revealStep: nextStep } : prev
         );
-      }, 2400);
+      }, 2350);
       return () => clearTimeout(t);
     }
 
     if (state.revealStep === REVEAL_STEPS.OPEN_2) {
-      soundFX.pop();
+      soundFX.giftPop();
       const t = setTimeout(() => {
         const nextStep = totalGifts >= 3 ? REVEAL_STEPS.OPEN_3 : REVEAL_STEPS.SUSPENSE;
         updateState((prev) =>
           prev.phase === PHASES.REVEAL ? { ...prev, revealStep: nextStep } : prev
         );
-      }, 2400);
+      }, 2350);
       return () => clearTimeout(t);
     }
 
     if (state.revealStep === REVEAL_STEPS.OPEN_3) {
-      soundFX.pop();
+      soundFX.giftPop();
       const t = setTimeout(() => {
         updateState((prev) =>
           prev.phase === PHASES.REVEAL ? { ...prev, revealStep: REVEAL_STEPS.SUSPENSE } : prev
         );
-      }, 2800);
+      }, 2700);
       return () => clearTimeout(t);
     }
 
     if (state.revealStep === REVEAL_STEPS.SUSPENSE) {
-      // Latidos de suspenso que aceleran suavemente durante 4.6 segundos mientras parpadea rojo/verde
-      const beatTimes = [350, 1050, 1700, 2300, 2850, 3350, 3800, 4150, 4400];
+      const beatTimes = [350, 1000, 1600, 2150, 2650, 3100, 3450, 3750];
       const beats = beatTimes.map((ms) => setTimeout(() => soundFX.tick(), ms));
+      const t = setTimeout(() => {
+        soundFX.blackoutSuspense();
+        updateState((prev) =>
+          prev.phase === PHASES.REVEAL ? { ...prev, revealStep: REVEAL_STEPS.BLACKOUT } : prev
+        );
+      }, 4100);
+      return () => {
+        beats.forEach(clearTimeout);
+        clearTimeout(t);
+      };
+    }
+
+    if (state.revealStep === REVEAL_STEPS.BLACKOUT) {
       const t = setTimeout(() => {
         const exploded = stateRef.current.lastRoundExploded;
         if (exploded) {
@@ -390,11 +412,8 @@ export function HostView({ onBack }) {
         updateState((prev) =>
           prev.phase === PHASES.REVEAL ? { ...prev, revealStep: REVEAL_STEPS.FLASH } : prev
         );
-      }, 4650);
-      return () => {
-        beats.forEach(clearTimeout);
-        clearTimeout(t);
-      };
+      }, 1250);
+      return () => clearTimeout(t);
     }
 
     if (state.revealStep === REVEAL_STEPS.FLASH) {
@@ -605,7 +624,9 @@ export function HostView({ onBack }) {
   const modeInfo = MODE_META[state.mode] || MODE_META.TEXT;
 
   const openedCount =
-    state.revealStep === REVEAL_STEPS.OPEN_1
+    state.revealStep === REVEAL_STEPS.OPEN_0
+      ? 0
+      : state.revealStep === REVEAL_STEPS.OPEN_1
       ? 1
       : state.revealStep === REVEAL_STEPS.OPEN_2
       ? 2
@@ -645,13 +666,26 @@ export function HostView({ onBack }) {
         </div>
       )}
 
-      {/* PANTALLA COMPLETA DE VEREDICTO (VERDE GRINCH / ROJO SANTA) */}
+      {/* PANTALLA NEGRA DE SUSPENSO (1.2s) ANTES DE LA CORTINILLA */}
+      {state.phase === PHASES.REVEAL && state.revealStep === REVEAL_STEPS.BLACKOUT && (
+        <div className="fullscreen-verdict fullscreen-blackout">
+          <div className="blackout-dots" aria-hidden="true">
+            <span />
+            <span />
+            <span />
+          </div>
+        </div>
+      )}
+
+      {/* PANTALLA COMPLETA DE VEREDICTO CON CORTINILLA (VERDE GRINCH / ROJO SANTA) */}
       {state.phase === PHASES.REVEAL && state.revealStep === REVEAL_STEPS.FLASH && (
         <div
           className={`fullscreen-verdict ${
             state.lastRoundExploded ? 'verdict-flash-grinch' : 'verdict-flash-santa'
           }`}
         >
+          <div className="verdict-curtain curtain-left" aria-hidden="true" />
+          <div className="verdict-curtain curtain-right" aria-hidden="true" />
           <div className="verdict-flash-inner">
             <div className="verdict-char-stage">
               {state.lastRoundExploded ? (
@@ -1016,9 +1050,13 @@ export function HostView({ onBack }) {
                 </div>
               </div>
 
-              {/* MITAD DERECHA (50%): RESPUESTA / DIBUJO / FOTO */}
-              <div className="showcase-half showcase-right">
-                <span className="mode-badge-pill">
+              {/* MITAD DERECHA (50%): RESPUESTA / DIBUJO / FOTO EN GRANDE */}
+              <div
+                className={`showcase-half showcase-right ${
+                  currentShowcaseSub.contentType !== GAME_MODES.TEXT ? 'showcase-right-media' : ''
+                }`}
+              >
+                <span className="mode-badge-pill showcase-mode-float">
                   <ModeIcon mode={currentShowcaseSub.contentType} size={15} />
                   {MODE_META[currentShowcaseSub.contentType]?.title}
                 </span>
@@ -1030,11 +1068,11 @@ export function HostView({ onBack }) {
                     <img
                       src={currentShowcaseSub.image}
                       alt={`Creación de ${currentShowcaseAuthor?.name}`}
-                      className={`showcase-media ${
+                      className={
                         currentShowcaseSub.contentType === GAME_MODES.PHOTO
-                          ? 'showcase-photo'
-                          : 'showcase-drawing'
-                      }`}
+                          ? 'showcase-photo-full'
+                          : 'showcase-drawing-full'
+                      }
                     />
                   )}
                 </div>
@@ -1179,46 +1217,69 @@ export function HostView({ onBack }) {
               {chosenGifts.map((sub, idx) => {
                 const author = state.players.find((p) => p.id === sub.playerId);
                 const isOpen = idx < openedCount;
+                const isJustOpening = idx === openedCount - 1;
                 const isSuspense = state.revealStep === REVEAL_STEPS.SUSPENSE;
                 const isResult = state.revealStep === REVEAL_STEPS.RESULT;
 
                 return (
                   <div
                     key={sub.id}
-                    className={`gift-card snow-card ${
-                      !isOpen ? 'card-wrapped' : 'card-unwrapped'
-                    } ${isSuspense ? 'card-scanning' : ''} ${
-                      isResult ? (state.lastRoundExploded ? 'card-exploded' : 'card-clean') : ''
-                    }`}
+                    className={`gift-stage-slot ${isOpen ? 'slot-open' : 'slot-closed'}`}
                   >
+                    {/* Caja de regalo animada (tapa que vuela al abrirse) */}
                     {!isOpen ? (
-                      <div className="wrapped-box-inner">
-                        <GiftBoxIcon size={64} />
-                        <strong>Regalo #{idx + 1}</strong>
-                        <span>Abriendo...</span>
+                      <div className="gift-box-closed snow-card">
+                        <div className="gift-lid">
+                          <div className="gift-bow" />
+                          <div className="gift-lid-ribbon" />
+                        </div>
+                        <div className="gift-base">
+                          <div className="gift-base-ribbon" />
+                          <span className="gift-box-label">Regalo #{idx + 1}</span>
+                        </div>
                       </div>
                     ) : (
-                      <>
-                        <div className="gift-num">
-                          <Gift size={16} strokeWidth={2.4} /> Regalo {idx + 1}
-                        </div>
-                        {sub.contentType === GAME_MODES.TEXT ? (
-                          <p className="gift-quote">“{sub.text}”</p>
-                        ) : (
-                          <img src={sub.image} alt={author?.name} className="gift-media" />
+                      <div className="gift-unbox-wrapper">
+                        {isJustOpening && (
+                          <div className="flying-lid" aria-hidden="true">
+                            <div className="gift-bow" />
+                            <div className="gift-lid-ribbon" />
+                          </div>
                         )}
-                        <div className="gift-author">
-                          <Avatar avatarId={author?.avatarId} name={author?.name} size="sm" />
-                          <span>{author?.name}</span>
+                        <div
+                          className={`gift-card snow-card gift-pop-out ${
+                            isSuspense ? 'card-scanning' : ''
+                          } ${
+                            isResult
+                              ? state.lastRoundExploded
+                                ? 'card-exploded'
+                                : 'card-clean'
+                              : ''
+                          }`}
+                        >
+                          <div className="gift-num">
+                            <Gift size={16} strokeWidth={2.4} /> Regalo {idx + 1}
+                          </div>
+                          {sub.contentType === GAME_MODES.TEXT ? (
+                            <p className="gift-quote">“{sub.text}”</p>
+                          ) : (
+                            <img src={sub.image} alt={author?.name} className="gift-media" />
+                          )}
+                          <div className="gift-author">
+                            <Avatar avatarId={author?.avatarId} name={author?.name} size="sm" />
+                            <span>{author?.name}</span>
+                          </div>
                         </div>
-                      </>
+                        <div className="opened-box-rim" aria-hidden="true" />
+                      </div>
                     )}
                   </div>
                 );
               })}
             </div>
 
-            {(state.revealStep === REVEAL_STEPS.OPEN_1 ||
+            {(state.revealStep === REVEAL_STEPS.OPEN_0 ||
+              state.revealStep === REVEAL_STEPS.OPEN_1 ||
               state.revealStep === REVEAL_STEPS.OPEN_2 ||
               state.revealStep === REVEAL_STEPS.OPEN_3) && (
               <div className="reveal-banner banner-neutral">
