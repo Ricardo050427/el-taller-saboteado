@@ -348,7 +348,7 @@ export function HostView({ onBack }) {
         updateState((prev) =>
           prev.phase === PHASES.REVEAL ? { ...prev, revealStep: nextStep } : prev
         );
-      }, 1450);
+      }, 2400);
       return () => clearTimeout(t);
     }
 
@@ -359,7 +359,7 @@ export function HostView({ onBack }) {
         updateState((prev) =>
           prev.phase === PHASES.REVEAL ? { ...prev, revealStep: nextStep } : prev
         );
-      }, 1450);
+      }, 2400);
       return () => clearTimeout(t);
     }
 
@@ -369,32 +369,29 @@ export function HostView({ onBack }) {
         updateState((prev) =>
           prev.phase === PHASES.REVEAL ? { ...prev, revealStep: REVEAL_STEPS.SUSPENSE } : prev
         );
-      }, 1900);
+      }, 2800);
       return () => clearTimeout(t);
     }
 
     if (state.revealStep === REVEAL_STEPS.SUSPENSE) {
-      // Latidos de suspenso durante 3.2 segundos
-      const beat1 = setTimeout(() => soundFX.tick(), 300);
-      const beat2 = setTimeout(() => soundFX.tick(), 950);
-      const beat3 = setTimeout(() => soundFX.tick(), 1550);
-      const beat4 = setTimeout(() => soundFX.tick(), 2100);
-      const beat5 = setTimeout(() => soundFX.tick(), 2550);
-      const beat6 = setTimeout(() => soundFX.tick(), 2900);
+      // Latidos de suspenso que aceleran suavemente durante 4.6 segundos mientras parpadea rojo/verde
+      const beatTimes = [350, 1050, 1700, 2300, 2850, 3350, 3800, 4150, 4400];
+      const beats = beatTimes.map((ms) => setTimeout(() => soundFX.tick(), ms));
       const t = setTimeout(() => {
         const exploded = stateRef.current.lastRoundExploded;
         if (exploded) {
           soundFX.explosion();
         } else {
           soundFX.santaChime();
-          confetti({ particleCount: 110, spread: 80, origin: { y: 0.55 } });
+          confetti({ particleCount: 120, spread: 85, origin: { y: 0.55 } });
         }
         updateState((prev) =>
           prev.phase === PHASES.REVEAL ? { ...prev, revealStep: REVEAL_STEPS.FLASH } : prev
         );
-      }, 3300);
+      }, 4650);
       return () => {
-        [beat1, beat2, beat3, beat4, beat5, beat6, t].forEach(clearTimeout);
+        beats.forEach(clearTimeout);
+        clearTimeout(t);
       };
     }
 
@@ -403,7 +400,7 @@ export function HostView({ onBack }) {
         updateState((prev) =>
           prev.phase === PHASES.REVEAL ? applyRevealScore(prev) : prev
         );
-      }, 2000);
+      }, 2800);
       return () => clearTimeout(t);
     }
   }, [state.phase, state.revealStep, state.selectedSubmissionIds.length, updateState]);
@@ -630,6 +627,19 @@ export function HostView({ onBack }) {
       <div className="snow-layer" aria-hidden="true" />
       <HangingOrnaments />
       <WinterLandscape />
+
+      {/* PANTALLA DE SUSPENSO PARPADEANDO ENTRE ROJO SANTA Y VERDE GRINCH */}
+      {state.phase === PHASES.REVEAL && state.revealStep === REVEAL_STEPS.SUSPENSE && (
+        <div className="fullscreen-verdict fullscreen-suspense">
+          <div className="verdict-flash-inner">
+            <div className="verdict-flash-icon suspense-icon-pulse">
+              <Search size={72} strokeWidth={2.4} />
+            </div>
+            <h1>Revisando el trineo...</h1>
+            <p>¿Se salva Santa o habrá carbón del Grinch?</p>
+          </div>
+        </div>
+      )}
 
       {/* PANTALLA COMPLETA DE VEREDICTO (VERDE GRINCH / ROJO SANTA) */}
       {state.phase === PHASES.REVEAL && state.revealStep === REVEAL_STEPS.FLASH && (
@@ -965,93 +975,108 @@ export function HostView({ onBack }) {
           </div>
         )}
 
-        {/* ================= FASE 1.5: SHOWCASE 1 POR 1 CON CONTROL ================= */}
+        {/* ================= FASE 1.5: SHOWCASE 1 POR 1 (50% FOTO / 50% RESPUESTA A TODO LO ANCHO) ================= */}
         {state.phase === PHASES.SHOWCASE && currentShowcaseSub && (
-          <div className="stage-column phase-enter" key={`showcase-${state.round}`}>
+          <div className="stage-column stage-wide phase-enter" key={`showcase-${state.round}`}>
             <div className="reveal-header">
               <h2 className="prompt-mini">“{state.currentPrompt}”</h2>
             </div>
 
-            <div className="showcase-card snow-card phase-enter" key={currentShowcaseSub.id}>
-              <div className="showcase-top">
-                <div className="showcase-author">
-                  <Avatar
-                    avatarId={currentShowcaseAuthor?.avatarId}
-                    name={currentShowcaseAuthor?.name}
-                    size="md"
+            <div className="showcase-split snow-card showcase-slide" key={currentShowcaseSub.id}>
+              {/* MITAD IZQUIERDA (50%): FOTO DEL JUGADOR */}
+              <div className="showcase-half showcase-left">
+                {currentShowcaseAuthor?.avatarId &&
+                (currentShowcaseAuthor.avatarId.startsWith('data:image/') ||
+                  currentShowcaseAuthor.avatarId.startsWith('/')) ? (
+                  <img
+                    src={currentShowcaseAuthor.avatarId}
+                    alt={currentShowcaseAuthor.name}
+                    className="showcase-avatar-full"
                   />
-                  <div>
-                    <strong>{currentShowcaseAuthor?.name}</strong>
-                    <span>
-                      Respuesta {state.showcaseIndex + 1} de {state.submissions.length}
-                    </span>
+                ) : (
+                  <div className="showcase-avatar-fallback">
+                    <Avatar
+                      avatarId={currentShowcaseAuthor?.avatarId}
+                      name={currentShowcaseAuthor?.name}
+                      size="xl"
+                    />
                   </div>
+                )}
+                <div className="showcase-name-ribbon">
+                  <strong>{currentShowcaseAuthor?.name}</strong>
+                  <span>
+                    {state.showcaseIndex + 1} / {state.submissions.length}
+                  </span>
                 </div>
+              </div>
+
+              {/* MITAD DERECHA (50%): RESPUESTA / DIBUJO / FOTO */}
+              <div className="showcase-half showcase-right">
                 <span className="mode-badge-pill">
                   <ModeIcon mode={currentShowcaseSub.contentType} size={15} />
-                  {MODE_META[currentShowcaseSub.contentType]?.label}
+                  {MODE_META[currentShowcaseSub.contentType]?.title}
                 </span>
-              </div>
 
-              <div className="showcase-body">
-                {currentShowcaseSub.contentType === GAME_MODES.TEXT ? (
-                  <p className="showcase-quote">“{currentShowcaseSub.text}”</p>
-                ) : (
-                  <img
-                    src={currentShowcaseSub.image}
-                    alt={`Creación de ${currentShowcaseAuthor?.name}`}
-                    className={`showcase-media ${
-                      currentShowcaseSub.contentType === GAME_MODES.PHOTO
-                        ? 'showcase-photo'
-                        : 'showcase-drawing'
-                    }`}
-                  />
-                )}
+                <div className="showcase-answer-wrap">
+                  {currentShowcaseSub.contentType === GAME_MODES.TEXT ? (
+                    <p className="showcase-quote">“{currentShowcaseSub.text}”</p>
+                  ) : (
+                    <img
+                      src={currentShowcaseSub.image}
+                      alt={`Creación de ${currentShowcaseAuthor?.name}`}
+                      className={`showcase-media ${
+                        currentShowcaseSub.contentType === GAME_MODES.PHOTO
+                          ? 'showcase-photo'
+                          : 'showcase-drawing'
+                      }`}
+                    />
+                  )}
+                </div>
               </div>
+            </div>
 
-              <div className="showcase-controls">
+            <div className="showcase-controls showcase-controls-bar">
+              <button
+                className="btn-secondary"
+                disabled={state.showcaseIndex === 0}
+                onClick={() => {
+                  soundFX.pop();
+                  setState((prev) => ({
+                    ...prev,
+                    showcaseIndex: Math.max(0, prev.showcaseIndex - 1),
+                  }));
+                }}
+              >
+                <ChevronLeft size={19} strokeWidth={2.4} /> Anterior
+              </button>
+
+              {state.showcaseIndex < state.submissions.length - 1 ? (
                 <button
-                  className="btn-secondary"
-                  disabled={state.showcaseIndex === 0}
+                  className="btn-primary"
                   onClick={() => {
                     soundFX.pop();
                     setState((prev) => ({
                       ...prev,
-                      showcaseIndex: Math.max(0, prev.showcaseIndex - 1),
+                      showcaseIndex: Math.min(
+                        prev.submissions.length - 1,
+                        prev.showcaseIndex + 1
+                      ),
                     }));
                   }}
                 >
-                  <ChevronLeft size={19} strokeWidth={2.4} /> Anterior
+                  Siguiente <ChevronRight size={19} strokeWidth={2.4} />
                 </button>
-
-                {state.showcaseIndex < state.submissions.length - 1 ? (
-                  <button
-                    className="btn-primary"
-                    onClick={() => {
-                      soundFX.pop();
-                      setState((prev) => ({
-                        ...prev,
-                        showcaseIndex: Math.min(
-                          prev.submissions.length - 1,
-                          prev.showcaseIndex + 1
-                        ),
-                      }));
-                    }}
-                  >
-                    Siguiente <ChevronRight size={19} strokeWidth={2.4} />
-                  </button>
-                ) : (
-                  <button
-                    className="btn-primary"
-                    onClick={() => {
-                      soundFX.santaChime();
-                      updateState((prev) => startSantaVote(prev));
-                    }}
-                  >
-                    Ver todas y votar por Santa <ArrowRight size={19} strokeWidth={2.4} />
-                  </button>
-                )}
-              </div>
+              ) : (
+                <button
+                  className="btn-primary"
+                  onClick={() => {
+                    soundFX.santaChime();
+                    updateState((prev) => startSantaVote(prev));
+                  }}
+                >
+                  Ver todas y votar por Santa <ArrowRight size={19} strokeWidth={2.4} />
+                </button>
+              )}
             </div>
           </div>
         )}
