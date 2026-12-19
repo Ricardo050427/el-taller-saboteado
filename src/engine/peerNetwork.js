@@ -1,17 +1,7 @@
-import Peer from 'peerjs';
+import mqtt from 'mqtt';
 
-const PEER_PREFIX = 'taller-posada-2026-';
-
-const PEER_CONFIG = {
-  debug: 0,
-  config: {
-    iceServers: [
-      { urls: 'stun:stun.l.google.com:19302' },
-      { urls: 'stun:stun1.l.google.com:19302' },
-      { urls: 'stun:stun2.l.google.com:19302' },
-    ],
-  },
-};
+const BROKER_URL = 'wss://broker.emqx.io:8084/mqtt';
+const TOPIC_PREFIX = 'taller-saboteado-v2';
 
 export function generateRoomCode() {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -22,152 +12,194 @@ export function generateRoomCode() {
   return code;
 }
 
-export function createHostNetwork(roomCode, { onReady, onError, onMessage, onDisconnect }) {
-  const peerId = `${PEER_PREFIX}${roomCode.toUpperCase()}`;
-  const peer = new Peer(peerId, PEER_CONFIG);
-  const connections = new Map(); // playerId -> DataConnection
+export function createHostNetwork(roomCode, { onReady, onError, onMessage }) {
+  const cleanRoom = roomCode.toUpperCase();
+  const hostTopic = `${TOPIC_PREFIX}/${cleanRoom}/to-host`;
+  const clientId = `host-${cleanRoom}-${Math.random().toString(36).slice(2, 8)}`;
 
-  peer.on('open', () => {
-    onReady?.(roomCode);
+  const client = mqtt.connect(BROKER_URL, {
+    clientId,
+    clean: true,
+    connectTimeout: 8000,
+    reconnectPeriod: 2000,
+    keepalive: 25,
   });
 
-  peer.on('error', (err) => {
+  function sendTo(playerId, payload) {
+    if (!client.connected || !playerId) return;
+    const targetTopic = `${TOPIC_PREFIX}/${cleanRoom}/to-player/${playerId}`;
+    try {
+      client.publish(targetTopic, JSON.stringify(payload), { qos: 0 });
+    } catch {
+      // Ignorar error transitorio
+    }
+  }
+
+  client.on('connect', () => {
+    client.subscribe(hostTopic, { qos: 0 }, (err) => {
+      if (err) {
+        onError?.(err);
+      } else {
+        onReady?.(cleanRoom);
+      }
+    });
+  });
+
+  client.on('error', (err) => {
     onError?.(err);
   });
 
-  peer.on('connection', (conn) => {
-    let boundPlayerId = null;
-
-    conn.on('data', (raw) => {
+  client.on('message', (topic, message) => {
+    if (topic !== hostTopic) return;
+    try {
+      const raw = JSON.parse(message.toString());
       if (!raw || typeof raw !== 'object') return;
-      if (raw.type === 'JOIN' && raw.playerId) {
-        boundPlayerId = raw.playerId;
-        connections.set(boundPlayerId, conn);
-      }
-      onMessage?.(raw, conn);
-    });
-
-    conn.on('close', () => {
-      if (boundPlayerId && connections.get(boundPlayerId) === conn) {
-        connections.delete(boundPlayerId);
-        onDisconnect?.(boundPlayerId);
-      }
-    });
+      const responder = {
+        send: (payload) => sendTo(raw.playerId, payload),
+      };
+      onMessage?.(raw, responder);
+    } catch {
+      // Ignorar payload inválido
+    }
   });
 
   return {
-    sendTo(playerId, payload) {
-      const conn = connections.get(playerId);
-      if (conn && conn.open) {
-        try {
-          conn.send(payload);
-        } catch {
-          // Ignorar error transitorio de envío
-        }
-      }
-    },
+    sendTo,
     destroy() {
-      connections.forEach((c) => c.close());
-      connections.clear();
-      peer.destroy();
+      try {
+        client.end(true);
+      } catch {}
     },
   };
 }
 
-export function createClientNetwork(roomCode, { onConnected, onMessage, onStatus, onError }) {
-  const targetId = `${PEER_PREFIX}${roomCode.toUpperCase()}`;
-  let peer = null;
-  let conn = null;
+export function createClientNetwork(
+  roomCode,
+  playerId,
+  { onConnected, onMessage, onStatus, onError }
+) {
+  const cleanRoom = roomCode.toUpperCase();
+  const hostTopic = `${TOPIC_PREFIX}/${cleanRoom}/to-host`;
+  const myTopic = `${TOPIC_PREFIX}/${cleanRoom}/to-player/${playerId}`;
+  const clientId = `ply-${playerId.slice(-8)}-${Math.random().toString(36).slice(2, 6)}`;
+
   let destroyed = false;
-  let reconnectTimer = null;
+  let receivedAnyState = false;
+  let retryTimer = null;
+  let retryCount = 0;
 
-  function connect() {
-    if (destroyed) return;
-    onStatus?.('CONNECTING');
+  onStatus?.('CONNECTING');
 
-    if (peer) {
-      try {
-        peer.destroy();
-      } catch {}
+  const client = mqtt.connect(BROKER_URL, {
+    clientId,
+    clean: true,
+    connectTimeout: 8000,
+    reconnectPeriod: 2000,
+    keepalive: 25,
+  });
+
+  function send(payload) {
+    if (!client.connected) return false;
+    try {
+      client.publish(hostTopic, JSON.stringify(payload), { qos: 0 });
+      return true;
+    } catch {
+      return false;
     }
+  }
 
-    peer = new Peer(PEER_CONFIG);
-
-    peer.on('open', () => {
-      if (destroyed) return;
-      conn = peer.connect(targetId, { reliable: true });
-
-      conn.on('open', () => {
-        if (destroyed) return;
-        onStatus?.('CONNECTED');
-        onConnected?.();
-      });
-
-      conn.on('data', (data) => {
-        if (!destroyed) onMessage?.(data);
-      });
-
-      conn.on('close', () => {
-        if (destroyed) return;
-        onStatus?.('RECONNECTING');
-        scheduleReconnect();
-      });
-
-      conn.on('error', (err) => {
-        if (destroyed) return;
-        onError?.(err);
-        onStatus?.('RECONNECTING');
-        scheduleReconnect();
-      });
-    });
-
-    peer.on('error', (err) => {
-      if (destroyed) return;
-      if (err.type === 'peer-unavailable') {
+  function startJoinRetries() {
+    if (retryTimer) clearInterval(retryTimer);
+    retryCount = 0;
+    retryTimer = setInterval(() => {
+      if (destroyed || receivedAnyState) {
+        clearInterval(retryTimer);
+        retryTimer = null;
+        return;
+      }
+      retryCount += 1;
+      if (retryCount >= 5) {
+        clearInterval(retryTimer);
+        retryTimer = null;
         onStatus?.('NOT_FOUND');
+        onError?.({ type: 'peer-unavailable' });
+        return;
+      }
+      onConnected?.();
+    }, 2200);
+  }
+
+  client.on('connect', () => {
+    if (destroyed) return;
+    client.subscribe(myTopic, { qos: 0 }, (err) => {
+      if (destroyed) return;
+      if (err) {
         onError?.(err);
-      } else {
-        onStatus?.('RECONNECTING');
-        scheduleReconnect();
+        return;
+      }
+      onStatus?.('CONNECTED');
+      onConnected?.();
+      if (!receivedAnyState) {
+        startJoinRetries();
       }
     });
-  }
+  });
 
-  function scheduleReconnect() {
-    if (destroyed || reconnectTimer) return;
-    reconnectTimer = setTimeout(() => {
-      reconnectTimer = null;
-      connect();
-    }, 2500);
-  }
+  client.on('reconnect', () => {
+    if (!destroyed) onStatus?.('RECONNECTING');
+  });
 
-  connect();
+  client.on('offline', () => {
+    if (!destroyed) onStatus?.('RECONNECTING');
+  });
 
-  return {
-    send(payload) {
-      if (conn && conn.open) {
-        try {
-          conn.send(payload);
-          return true;
-        } catch {
-          return false;
+  client.on('error', (err) => {
+    if (!destroyed) onError?.(err);
+  });
+
+  client.on('message', (topic, message) => {
+    if (destroyed || topic !== myTopic) return;
+    try {
+      const data = JSON.parse(message.toString());
+      if (data?.type === 'STATE') {
+        receivedAnyState = true;
+        if (retryTimer) {
+          clearInterval(retryTimer);
+          retryTimer = null;
         }
       }
-      return false;
-    },
+      onMessage?.(data);
+    } catch {
+      // Ignorar payload inválido
+    }
+  });
+
+  // Al desbloquear el celular o regresar a la pestaña, resincronizar con la TV
+  const handleVisibility = () => {
+    if (document.visibilityState === 'visible' && !destroyed && client.connected) {
+      onConnected?.();
+    }
+  };
+  document.addEventListener('visibilitychange', handleVisibility);
+
+  return {
+    send,
     reconnectNow() {
-      if (reconnectTimer) {
-        clearTimeout(reconnectTimer);
-        reconnectTimer = null;
+      receivedAnyState = false;
+      onStatus?.('CONNECTING');
+      if (client.connected) {
+        onConnected?.();
+        startJoinRetries();
+      } else {
+        client.reconnect();
       }
-      connect();
     },
     destroy() {
       destroyed = true;
-      if (reconnectTimer) clearTimeout(reconnectTimer);
+      if (retryTimer) clearInterval(retryTimer);
+      document.removeEventListener('visibilitychange', handleVisibility);
       try {
-        conn?.close();
-        peer?.destroy();
+        client.end(true);
       } catch {}
     },
   };

@@ -99,7 +99,7 @@ export function PlayerView({ initialRoom = '', onBack }) {
     netRef.current?.destroy();
     setJoined(true);
 
-    const net = createClientNetwork(cleanRoom, {
+    const net = createClientNetwork(cleanRoom, playerId, {
       onStatus: (st) => setConnStatus(st),
       onConnected: () => {
         net.send({
