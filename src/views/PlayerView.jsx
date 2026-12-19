@@ -18,10 +18,12 @@ import {
   ShieldAlert,
   Sparkles,
   Plus,
+  Camera,
+  Image as ImageIcon,
 } from 'lucide-react';
-import { AVATARS } from '../data/gameData';
 import { PHASES } from '../engine/gameLogic';
 import { createClientNetwork } from '../engine/peerNetwork';
+import { compressSelfie } from '../utils/photo';
 import { Avatar } from '../components/Avatar';
 import { TimerBar } from '../components/TimerBar';
 import { WinterLandscape, GiftBoxIcon } from '../components/FestiveArt';
@@ -41,8 +43,12 @@ export function PlayerView({ initialRoom = '', onBack }) {
   const [roomCode, setRoomCode] = useState(initialRoom.toUpperCase());
   const [name, setName] = useState(() => localStorage.getItem('taller_saboteado_name') || '');
   const [avatarId, setAvatarId] = useState(
-    () => localStorage.getItem('taller_saboteado_avatar') || AVATARS[0].id
+    () => localStorage.getItem('taller_saboteado_photo') || ''
   );
+  const [photoBusy, setPhotoBusy] = useState(false);
+
+  const cameraInputRef = useRef(null);
+  const galleryInputRef = useRef(null);
 
   const [joined, setJoined] = useState(false);
   const [connStatus, setConnStatus] = useState('IDLE');
@@ -79,6 +85,27 @@ export function PlayerView({ initialRoom = '', onBack }) {
     };
   }, []);
 
+  const handlePhotoSelect = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setJoinError('');
+    setPhotoBusy(true);
+    try {
+      const dataUrl = await compressSelfie(file, 144, 0.72);
+      setAvatarId(dataUrl);
+      try {
+        localStorage.setItem('taller_saboteado_photo', dataUrl);
+      } catch {
+        // Si localStorage está lleno, continuar sin problema
+      }
+    } catch (err) {
+      setJoinError(err?.message || 'No se pudo procesar la foto. Intenta con otra.');
+    } finally {
+      setPhotoBusy(false);
+    }
+  };
+
   const handleJoin = (e) => {
     e.preventDefault();
     const cleanRoom = roomCode.trim().toUpperCase();
@@ -91,10 +118,13 @@ export function PlayerView({ initialRoom = '', onBack }) {
       setJoinError('Escribe tu nombre o apodo para entrar.');
       return;
     }
+    if (!avatarId) {
+      setJoinError('Tómate una selfie o elige una foto para tu avatar.');
+      return;
+    }
 
     setJoinError('');
     localStorage.setItem('taller_saboteado_name', cleanName);
-    localStorage.setItem('taller_saboteado_avatar', avatarId);
 
     netRef.current?.destroy();
     setJoined(true);
@@ -267,22 +297,68 @@ export function PlayerView({ initialRoom = '', onBack }) {
               </label>
 
               <div className="field-label">
-                Elige tu avatar
-                <div className="avatar-picker">
-                  {AVATARS.map((a) => (
+                Tu foto de avatar
+                <div className="selfie-picker">
+                  <button
+                    type="button"
+                    className={`selfie-preview ${avatarId ? 'selfie-has-photo' : ''}`}
+                    onClick={() => cameraInputRef.current?.click()}
+                    disabled={photoBusy}
+                  >
+                    {avatarId ? (
+                      <img src={avatarId} alt="Tu selfie" className="selfie-img" />
+                    ) : (
+                      <span className="selfie-placeholder">
+                        <Camera size={28} strokeWidth={2.2} />
+                        <span>Selfie</span>
+                      </span>
+                    )}
+                  </button>
+
+                  <div className="selfie-actions">
                     <button
                       type="button"
-                      key={a.id}
-                      className={`avatar-opt ${avatarId === a.id ? 'avatar-opt-active' : ''}`}
-                      onClick={() => setAvatarId(a.id)}
+                      className="btn-secondary btn-sm"
+                      onClick={() => cameraInputRef.current?.click()}
+                      disabled={photoBusy}
                     >
-                      <Avatar avatarId={a.id} size="md" />
+                      <Camera size={16} strokeWidth={2.3} />
+                      {photoBusy
+                        ? 'Procesando...'
+                        : avatarId
+                        ? 'Tomar otra selfie'
+                        : 'Tomar selfie'}
                     </button>
-                  ))}
+
+                    <button
+                      type="button"
+                      className="btn-light-ghost btn-sm"
+                      onClick={() => galleryInputRef.current?.click()}
+                      disabled={photoBusy}
+                    >
+                      <ImageIcon size={15} strokeWidth={2.2} /> Elegir de galería
+                    </button>
+                  </div>
+
+                  <input
+                    ref={cameraInputRef}
+                    type="file"
+                    accept="image/*"
+                    capture="user"
+                    onChange={handlePhotoSelect}
+                    hidden
+                  />
+                  <input
+                    ref={galleryInputRef}
+                    type="file"
+                    accept="image/*"
+                    onChange={handlePhotoSelect}
+                    hidden
+                  />
                 </div>
               </div>
 
-              <button type="submit" className="btn-primary btn-lg">
+              <button type="submit" className="btn-primary btn-lg" disabled={!avatarId || photoBusy}>
                 Entrar al Taller
               </button>
             </form>
@@ -304,7 +380,7 @@ export function PlayerView({ initialRoom = '', onBack }) {
         {/* Cabecera del jugador */}
         <div className="phone-header">
           <div className="phone-me">
-            <Avatar avatarId={view.me.avatarId} size="sm" dead={isDead} />
+            <Avatar avatarId={view.me.avatarId} name={view.me.name} size="sm" dead={isDead} />
             <div>
               <strong>{view.me.name}</strong>
               <span className="mini-room">
@@ -467,7 +543,7 @@ export function PlayerView({ initialRoom = '', onBack }) {
                       className="vote-item"
                       onClick={() => voteSanta(p.id)}
                     >
-                      <Avatar avatarId={p.avatarId} size="sm" />
+                      <Avatar avatarId={p.avatarId} name={p.name} size="sm" />
                       <span>
                         {p.name} {p.id === view.me.id ? '(Tú)' : ''}
                       </span>
@@ -619,7 +695,7 @@ export function PlayerView({ initialRoom = '', onBack }) {
                       className="vote-item"
                       onClick={() => castVote(p.id)}
                     >
-                      <Avatar avatarId={p.avatarId} size="sm" />
+                      <Avatar avatarId={p.avatarId} name={p.name} size="sm" />
                       <span>
                         {p.name} {p.id === view.me.id ? '(Tú)' : ''}
                       </span>

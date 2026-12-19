@@ -612,7 +612,7 @@ export function HostView({ onBack }) {
                 <div className="player-grid">
                   {state.players.map((p) => (
                     <div key={p.id} className={`player-chip ${!p.connected ? 'chip-offline' : ''}`}>
-                      <Avatar avatarId={p.avatarId} size="md" />
+                      <Avatar avatarId={p.avatarId} name={p.name} size="md" />
                       <div className="player-chip-info">
                         <strong>{p.name}</strong>
                         <span>{p.isBot ? 'Bot de prueba' : p.connected ? 'Listo' : 'Reconectando'}</span>
@@ -741,7 +741,7 @@ export function HostView({ onBack }) {
                 const done = state.submissions.some((s) => s.playerId === p.id);
                 return (
                   <div key={p.id} className={`roster-pill ${done ? 'roster-done' : ''}`}>
-                    <Avatar avatarId={p.avatarId} size="sm" />
+                    <Avatar avatarId={p.avatarId} name={p.name} size="sm" />
                     <span>{p.name}</span>
                     {done ? (
                       <Check size={16} strokeWidth={2.8} />
@@ -791,7 +791,7 @@ export function HostView({ onBack }) {
         {state.phase === PHASES.SANTA_PICKING && (
           <div className="center-stage snow-card phase-enter" key={`spick-${state.round}`}>
             <div className="santa-spotlight">
-              <Avatar avatarId={santaPlayer?.avatarId} size="xl" />
+              <Avatar avatarId={santaPlayer?.avatarId} name={santaPlayer?.name} size="xl" />
               <div className="santa-hat-badge">
                 <Crown size={22} strokeWidth={2.4} />
               </div>
@@ -838,7 +838,7 @@ export function HostView({ onBack }) {
                     </div>
                     <p className="gift-quote">“{sub.text}”</p>
                     <div className="gift-author">
-                      <Avatar avatarId={author?.avatarId} size="sm" />
+                      <Avatar avatarId={author?.avatarId} name={author?.name} size="sm" />
                       <span>{author?.name}</span>
                     </div>
                   </div>
@@ -928,7 +928,7 @@ export function HostView({ onBack }) {
                 const voted = Boolean(state.meeting.votes[p.id]);
                 return (
                   <div key={p.id} className={`roster-pill ${voted ? 'roster-done' : ''}`}>
-                    <Avatar avatarId={p.avatarId} size="sm" />
+                    <Avatar avatarId={p.avatarId} name={p.name} size="sm" />
                     <span>{p.name}</span>
                     {voted ? <Check size={16} strokeWidth={2.8} /> : <Clock size={15} strokeWidth={2.2} />}
                   </div>
@@ -1031,7 +1031,7 @@ export function HostView({ onBack }) {
                     .filter((p) => p.role === 'grinch')
                     .map((g) => (
                       <div key={g.id} className="grinch-reveal-chip">
-                        <Avatar avatarId={g.avatarId} size="md" />
+                        <Avatar avatarId={g.avatarId} name={g.name} size="md" />
                         <strong>{g.name}</strong>
                       </div>
                     ))}
