@@ -20,12 +20,16 @@ import {
   Plus,
   Camera,
   Image as ImageIcon,
+  Palette,
+  Type,
 } from 'lucide-react';
-import { PHASES } from '../engine/gameLogic';
+import { GAME_MODES, MODE_META } from '../data/gameData';
+import { PHASES, REVEAL_STEPS } from '../engine/gameLogic';
 import { createClientNetwork } from '../engine/peerNetwork';
 import { compressSelfie } from '../utils/photo';
 import { Avatar } from '../components/Avatar';
 import { TimerBar } from '../components/TimerBar';
+import { DrawingPad } from '../components/DrawingPad';
 import { WinterLandscape, GiftBoxIcon } from '../components/FestiveArt';
 
 function getOrCreatePlayerId() {
@@ -47,9 +51,6 @@ export function PlayerView({ initialRoom = '', onBack }) {
   );
   const [photoBusy, setPhotoBusy] = useState(false);
 
-  const cameraInputRef = useRef(null);
-  const galleryInputRef = useRef(null);
-
   const [joined, setJoined] = useState(false);
   const [connStatus, setConnStatus] = useState('IDLE');
   const [joinError, setJoinError] = useState('');
@@ -57,10 +58,17 @@ export function PlayerView({ initialRoom = '', onBack }) {
 
   const [showRole, setShowRole] = useState(false);
   const [giftText, setGiftText] = useState('');
+  const [submissionImage, setSubmissionImage] = useState('');
+  const [gestureBusy, setGestureBusy] = useState(false);
   const [hideCoal, setHideCoal] = useState(false);
   const [selectedIds, setSelectedIds] = useState([]);
   const [santaCoal, setSantaCoal] = useState(false);
   const [confirmMeeting, setConfirmMeeting] = useState(false);
+
+  const cameraInputRef = useRef(null);
+  const galleryInputRef = useRef(null);
+  const gestureCameraRef = useRef(null);
+  const gestureGalleryRef = useRef(null);
 
   const netRef = useRef(null);
   const joinPayloadRef = useRef({ playerId, name, avatarId });
@@ -68,6 +76,7 @@ export function PlayerView({ initialRoom = '', onBack }) {
 
   useEffect(() => {
     setGiftText('');
+    setSubmissionImage('');
     setHideCoal(false);
     setSelectedIds([]);
     setSantaCoal(false);
@@ -96,13 +105,26 @@ export function PlayerView({ initialRoom = '', onBack }) {
       setAvatarId(dataUrl);
       try {
         localStorage.setItem('taller_saboteado_photo', dataUrl);
-      } catch {
-        // Si localStorage está lleno, continuar sin problema
-      }
+      } catch {}
     } catch (err) {
       setJoinError(err?.message || 'No se pudo procesar la foto. Intenta con otra.');
     } finally {
       setPhotoBusy(false);
+    }
+  };
+
+  const handleGesturePhoto = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setGestureBusy(true);
+    try {
+      const dataUrl = await compressSelfie(file, 240, 0.74);
+      setSubmissionImage(dataUrl);
+    } catch {
+      // Ignorar error de formato
+    } finally {
+      setGestureBusy(false);
     }
   };
 
@@ -157,13 +179,18 @@ export function PlayerView({ initialRoom = '', onBack }) {
     netRef.current = net;
   };
 
-  const sendGift = (e) => {
+  const sendSubmission = (e) => {
     e.preventDefault();
-    if (!giftText.trim()) return;
+    if (!view) return;
+    if (view.mode === GAME_MODES.TEXT && !giftText.trim()) return;
+    if (view.mode !== GAME_MODES.TEXT && !submissionImage) return;
+
     netRef.current?.send({
       type: 'SUBMIT_GIFT',
       playerId,
-      text: giftText.trim(),
+      contentType: view.mode,
+      text: view.mode === GAME_MODES.TEXT ? giftText.trim() : '',
+      image: view.mode !== GAME_MODES.TEXT ? submissionImage : '',
       hasCoal: hideCoal,
     });
   };
@@ -370,6 +397,9 @@ export function PlayerView({ initialRoom = '', onBack }) {
 
   const isGrinch = view.me.role === 'grinch';
   const isDead = !view.me.alive;
+  const modeInfo = MODE_META[view.mode] || MODE_META.TEXT;
+  const canSubmitNow =
+    view.mode === GAME_MODES.TEXT ? Boolean(giftText.trim()) : Boolean(submissionImage);
 
   return (
     <div className="phone-shell">
@@ -396,7 +426,11 @@ export function PlayerView({ initialRoom = '', onBack }) {
               className={`role-peek-btn ${showRole ? (isGrinch ? 'peek-grinch' : 'peek-elf') : ''}`}
               onClick={() => setShowRole((s) => !s)}
             >
-              {showRole ? <EyeOff size={15} strokeWidth={2.2} /> : <Eye size={15} strokeWidth={2.2} />}
+              {showRole ? (
+                <EyeOff size={15} strokeWidth={2.2} />
+              ) : (
+                <Eye size={15} strokeWidth={2.2} />
+              )}
               {showRole ? (isGrinch ? 'Grinch' : 'Duende') : 'Mi rol'}
             </button>
           )}
@@ -408,8 +442,8 @@ export function PlayerView({ initialRoom = '', onBack }) {
             <strong>{isGrinch ? 'Eres El Grinch' : 'Eres Duende de Santa'}</strong>
             <p>
               {isGrinch
-                ? 'Esconde carbón en tus regalos o sabotea cuando seas Santa de Turno. Que no te descubran.'
-                : 'Escribe regalos graciosos y descubre quién está metiendo carbón al trineo.'}
+                ? `Solo recibirás una pista en cada reto. Disimula y logra ${view.grinchTarget} explosiones para ganar.`
+                : `Cumple los retos y logra ${view.santaTarget} envíos limpios (o saca al Grinch en reunión).`}
             </p>
             {isGrinch && view.fellowGrinches.length > 0 && (
               <div className="fellow-grinch">
@@ -434,13 +468,17 @@ export function PlayerView({ initialRoom = '', onBack }) {
         {view.phase === PHASES.ROLE_REVEAL && (
           <div className="phone-wait">
             <div className={`phone-wait-icon ${isGrinch ? 'icon-grinch' : 'icon-pine'}`}>
-              {isGrinch ? <Flame size={34} strokeWidth={2.3} /> : <Sparkles size={34} strokeWidth={2.3} />}
+              {isGrinch ? (
+                <Flame size={34} strokeWidth={2.3} />
+              ) : (
+                <Sparkles size={34} strokeWidth={2.3} />
+              )}
             </div>
             <h2>{isGrinch ? '¡Eres el Grinch!' : '¡Eres Duende de Santa!'}</h2>
             <p className="muted-text">
               {isGrinch
-                ? 'Tu meta: lograr 3 sabotajes sin que te saquen en una reunión.'
-                : 'Tu meta: lograr 3 envíos limpios o sacar al Grinch en una reunión.'}
+                ? `Recibirás pistas en vez de la frase exacta. Ganas con ${view.grinchTarget} explosiones.`
+                : `Ganas con ${view.santaTarget} envíos limpios o descubriendo al Grinch.`}
             </p>
             <button className="btn-secondary btn-sm" onClick={() => setShowRole(false)}>
               Ocultar mi rol
@@ -464,35 +502,119 @@ export function PlayerView({ initialRoom = '', onBack }) {
             </div>
           )}
 
-        {/* ================= FASE 1: ESCRIBIR REGALO ================= */}
+        {/* ================= FASE 1: CREAR (TEXTO / DIBUJO / FOTO) ================= */}
         {!isDead && view.phase === PHASES.WRITING && (
           <div className="phone-section">
-            <p className="phone-prompt">“{view.currentPrompt}”</p>
-            <TimerBar timerEnd={view.timerEnd} totalSeconds={45} />
+            <div className="mode-badge-pill">
+              {view.mode === GAME_MODES.DRAW ? (
+                <Palette size={15} strokeWidth={2.3} />
+              ) : view.mode === GAME_MODES.PHOTO ? (
+                <Camera size={15} strokeWidth={2.3} />
+              ) : (
+                <Type size={15} strokeWidth={2.3} />
+              )}
+              Ronda {view.round} · {modeInfo.title}
+            </div>
+
+            {view.isHintOnly ? (
+              <div className="grinch-hint-box">
+                <strong>Tu pista de Grinch (improvisa sin que sospechen):</strong>
+                <p>{view.promptForMe}</p>
+              </div>
+            ) : (
+              <p className="phone-prompt">“{view.promptForMe}”</p>
+            )}
+
+            <TimerBar timerEnd={view.timerEnd} totalSeconds={60} />
 
             {view.hasSubmitted ? (
               <div className="phone-wait compact">
                 <div className="phone-wait-icon icon-pine">
                   <Check size={34} strokeWidth={2.6} />
                 </div>
-                <h3>Regalo enviado</h3>
+                <h3>¡Enviado al Taller!</h3>
                 <p className="muted-text">Espera a los demás y mira la pantalla principal.</p>
               </div>
             ) : (
-              <form onSubmit={sendGift} className="gift-form">
-                <label className="field-label">
-                  Tu idea de regalo
-                  <textarea
-                    rows={3}
-                    maxLength={70}
-                    value={giftText}
-                    onChange={(e) => setGiftText(e.target.value)}
-                    placeholder="Ej. Unos calcetines de tacos al pastor..."
-                    className="input-textarea"
-                    required
-                  />
-                </label>
-                <div className="char-count">{giftText.length}/70</div>
+              <form onSubmit={sendSubmission} className="gift-form">
+                {view.mode === GAME_MODES.TEXT && (
+                  <>
+                    <label className="field-label">
+                      Tu idea de regalo
+                      <textarea
+                        rows={3}
+                        maxLength={70}
+                        value={giftText}
+                        onChange={(e) => setGiftText(e.target.value)}
+                        placeholder="Ej. Unos calcetines de tacos al pastor..."
+                        className="input-textarea"
+                        required
+                      />
+                    </label>
+                    <div className="char-count">{giftText.length}/70</div>
+                  </>
+                )}
+
+                {view.mode === GAME_MODES.DRAW && (
+                  <DrawingPad onChange={(dataUrl) => setSubmissionImage(dataUrl)} />
+                )}
+
+                {view.mode === GAME_MODES.PHOTO && (
+                  <div className="gesture-capture-box">
+                    {submissionImage ? (
+                      <img
+                        src={submissionImage}
+                        alt="Tu gesto"
+                        className="gesture-preview-img"
+                      />
+                    ) : (
+                      <div className="gesture-empty">
+                        <Camera size={34} strokeWidth={2.1} />
+                        <span>Tómate una foto haciendo el gesto</span>
+                      </div>
+                    )}
+
+                    <div className="gesture-btns">
+                      <button
+                        type="button"
+                        className="btn-secondary btn-sm"
+                        onClick={() => gestureCameraRef.current?.click()}
+                        disabled={gestureBusy}
+                      >
+                        <Camera size={16} strokeWidth={2.3} />
+                        {gestureBusy
+                          ? 'Procesando...'
+                          : submissionImage
+                          ? 'Repetir foto'
+                          : 'Abrir cámara'}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-light-ghost btn-sm"
+                        onClick={() => gestureGalleryRef.current?.click()}
+                        disabled={gestureBusy}
+                      >
+                        <ImageIcon size={15} strokeWidth={2.2} /> Galería
+                      </button>
+                    </div>
+
+                    <input
+                      ref={gestureCameraRef}
+                      type="file"
+                      accept="image/*"
+                      capture="user"
+                      onChange={handleGesturePhoto}
+                      hidden
+                    />
+                    <input
+                      ref={gestureGalleryRef}
+                      type="file"
+                      accept="image/*"
+                      onChange={handleGesturePhoto}
+                      hidden
+                    />
+                  </div>
+                )}
 
                 {isGrinch && (
                   <button
@@ -503,25 +625,44 @@ export function PlayerView({ initialRoom = '', onBack }) {
                     <Flame size={18} strokeWidth={2.3} />
                     <span>
                       {hideCoal
-                        ? 'Carbón activado en este regalo'
-                        : 'Esconder carbón en este regalo (opcional)'}
+                        ? 'Carbón activado en tu envío'
+                        : 'Esconder carbón en tu envío (opcional)'}
                     </span>
                   </button>
                 )}
 
-                <button type="submit" className="btn-primary btn-lg">
-                  <Send size={18} strokeWidth={2.3} /> Enviar regalo
+                <button type="submit" className="btn-primary btn-lg" disabled={!canSubmitNow}>
+                  <Send size={18} strokeWidth={2.3} /> Enviar al Taller
                 </button>
               </form>
             )}
           </div>
         )}
 
-        {/* ================= FASE 1.5: VOTAR SANTA DE TURNO ================= */}
+        {/* ================= FASE 1.5: SHOWCASE EN TV ================= */}
+        {!isDead && view.phase === PHASES.SHOWCASE && (
+          <div className="phone-wait">
+            <div className="phone-wait-icon">
+              <Tv size={34} strokeWidth={2.2} />
+            </div>
+            <h2>Mira la pantalla principal</h2>
+            <p className="muted-text">
+              Estamos viendo las respuestas una por una. Al terminar se desbloqueará la votación
+              para elegir al Santa de Turno.
+            </p>
+            <div className="idle-chip">
+              <Snowflake size={16} strokeWidth={2.2} /> Votación en breve...
+            </div>
+          </div>
+        )}
+
+        {/* ================= FASE 2: VOTAR SANTA DE TURNO ================= */}
         {!isDead && view.phase === PHASES.SANTA_VOTE && (
           <div className="phone-section">
             <h3>¿Quién será el Santa de Turno?</h3>
-            <p className="muted-text">Voto 100% secreto. Nadie verá tu elección.</p>
+            <p className="muted-text">
+              Mira todas las respuestas en la TV y vota en secreto por alguien en quien confíes.
+            </p>
             <TimerBar timerEnd={view.timerEnd} totalSeconds={25} />
 
             {view.hasVotedSanta ? (
@@ -555,14 +696,14 @@ export function PlayerView({ initialRoom = '', onBack }) {
           </div>
         )}
 
-        {/* ================= FASE 2: SANTA ELIGE 3 (SIN TIEMPO) ================= */}
+        {/* ================= FASE 3: SANTA ELIGE 3 (SIN TIEMPO, INCLUYE EL SUYO) ================= */}
         {!isDead && view.phase === PHASES.SANTA_PICKING && (
           <div className="phone-section">
             {view.isSanta ? (
               <>
                 <h3>Elige 3 regalos para el trineo ({selectedIds.length}/3)</h3>
                 <p className="muted-text">
-                  Eres el Santa de Turno. Tómate el tiempo que quieras para leerlos.
+                  Eres el Santa de Turno. Tómate el tiempo que quieras (también aparece el tuyo).
                 </p>
 
                 <div className="pick-list">
@@ -575,7 +716,16 @@ export function PlayerView({ initialRoom = '', onBack }) {
                         className={`pick-item ${active ? 'pick-item-active' : ''}`}
                         onClick={() => togglePick(opt.id)}
                       >
-                        <span>“{opt.text}”</span>
+                        <div className="pick-content">
+                          {opt.contentType === GAME_MODES.TEXT ? (
+                            <span>“{opt.text}”</span>
+                          ) : (
+                            <img src={opt.image} alt={opt.authorName} className="pick-thumb" />
+                          )}
+                          <small className="pick-author-tag">
+                            {opt.authorName} {opt.isMine ? '(Tuyo)' : ''}
+                          </small>
+                        </div>
                         <span className="pick-check">
                           {active ? (
                             <Check size={16} strokeWidth={2.8} />
@@ -630,19 +780,19 @@ export function PlayerView({ initialRoom = '', onBack }) {
           </div>
         )}
 
-        {/* ================= FASE 3: REVELACIÓN ================= */}
+        {/* ================= FASE 4: REVELACIÓN ================= */}
         {!isDead && view.phase === PHASES.REVEAL && (
           <div className="phone-wait">
             <div
               className={`phone-wait-icon ${
-                view.revealStep === 'RESULT'
+                view.revealStep === REVEAL_STEPS.RESULT || view.revealStep === REVEAL_STEPS.FLASH
                   ? view.lastRoundExploded
                     ? 'icon-grinch'
                     : 'icon-pine'
                   : ''
               }`}
             >
-              {view.revealStep === 'RESULT' ? (
+              {view.revealStep === REVEAL_STEPS.RESULT || view.revealStep === REVEAL_STEPS.FLASH ? (
                 view.lastRoundExploded ? (
                   <Flame size={34} strokeWidth={2.3} />
                 ) : (
@@ -653,16 +803,16 @@ export function PlayerView({ initialRoom = '', onBack }) {
               )}
             </div>
             <h2>
-              {view.revealStep === 'RESULT'
+              {view.revealStep === REVEAL_STEPS.RESULT || view.revealStep === REVEAL_STEPS.FLASH
                 ? view.lastRoundExploded
                   ? '¡Hubo carbón en el envío!'
-                  : '¡Envío limpio para Santa!'
-                : 'Mira la pantalla principal'}
+                  : '¡Se salvó el trineo!'
+                : '¡Mira la pantalla principal!'}
             </h2>
             <p className="muted-text">
-              {view.revealStep === 'RESULT'
+              {view.revealStep === REVEAL_STEPS.RESULT
                 ? '¿Sospechas de alguien? Puedes convocar una reunión abajo.'
-                : 'Se están revelando los 3 regalos elegidos por Santa...'}
+                : 'Se están abriendo los regalos y revisando el trineo...'}
             </p>
           </div>
         )}

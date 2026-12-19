@@ -1,9 +1,19 @@
-import { PROMPTS, BOT_ANSWERS, shuffle } from '../data/gameData';
+import {
+  GAME_MODES,
+  MODE_ORDER,
+  TEXT_PROMPTS,
+  DRAW_PROMPTS,
+  PHOTO_PROMPTS,
+  BOT_ANSWERS,
+  generateBotArtwork,
+  shuffle,
+} from '../data/gameData';
 
 export const PHASES = {
   LOBBY: 'LOBBY',
   ROLE_REVEAL: 'ROLE_REVEAL',
   WRITING: 'WRITING',
+  SHOWCASE: 'SHOWCASE',
   SANTA_VOTE: 'SANTA_VOTE',
   SANTA_PICKING: 'SANTA_PICKING',
   REVEAL: 'REVEAL',
@@ -12,37 +22,52 @@ export const PHASES = {
   GAME_OVER: 'GAME_OVER',
 };
 
+export const REVEAL_STEPS = {
+  OPEN_1: 'OPEN_1',
+  OPEN_2: 'OPEN_2',
+  OPEN_3: 'OPEN_3',
+  SUSPENSE: 'SUSPENSE',
+  FLASH: 'FLASH',
+  RESULT: 'RESULT',
+};
+
 export function createInitialState(roomCode) {
   return {
     roomCode,
     phase: PHASES.LOBBY,
     round: 0,
+    mode: GAME_MODES.TEXT,
     santaScore: 0,
     grinchScore: 0,
-    targetScore: 3,
+    santaTarget: 3,
+    grinchTarget: 2,
     settings: {
       grinchCount: 'auto', // 'auto' | 1 | 2
-      writingSeconds: 45,
+      writingSeconds: 50,
       santaVoteSeconds: 25,
       meetingSeconds: 60,
-      targetScore: 3,
+      santaTarget: 3,
+      grinchTarget: 2,
     },
-    players: [], // { id, name, avatarId, role: 'elf'|'grinch'|null, alive: true, isBot: false, connected: true, usedMeeting: false }
+    players: [],
     usedPrompts: [],
     currentPrompt: '',
-    santaHistory: [], // playerIds who already were Santa de Turno
-    santaVotes: {}, // { [voterId]: targetPlayerId }
+    grinchHint: '',
+    santaHistory: [],
+    santaVotes: {},
     santaId: null,
-    submissions: [], // { id, playerId, text, hasCoal }
-    selectedSubmissionIds: [], // 3 ids chosen by Santa
+    submissions: [], // { id, playerId, contentType, text, image, hasCoal }
+    showcaseIndex: 0,
+    selectedSubmissionIds: [],
     santaAddedCoal: false,
-    revealStep: 'SHOW_GIFTS', // 'SHOW_GIFTS' | 'SCANNING' | 'RESULT'
+    revealStep: REVEAL_STEPS.OPEN_1,
     lastRoundExploded: false,
-    history: [], // full log for end-of-game sabotage replay
-    meeting: null, // { callerId, callerName, votes: { [voterId]: targetId | 'SKIP' }, resumePhase, result: { expelledId, skipped, tally } }
-    winner: null, // 'SANTA' | 'GRINCH'
+    scoreApplied: false,
+    history: [],
+    meeting: null,
+    winner: null,
     winReason: '',
-    timerEnd: null, // timestamp ms
+    timerEnd: null,
   };
 }
 
@@ -72,7 +97,8 @@ export function assignRoles(state, forcedGrinchIds = []) {
     round: 0,
     santaScore: 0,
     grinchScore: 0,
-    targetScore: state.settings.targetScore,
+    santaTarget: state.settings.santaTarget,
+    grinchTarget: state.settings.grinchTarget,
     usedPrompts: [],
     santaHistory: [],
     history: [],
@@ -89,72 +115,107 @@ export function assignRoles(state, forcedGrinchIds = []) {
   };
 }
 
+function pickPromptForMode(mode, usedPrompts, players) {
+  const bank =
+    mode === GAME_MODES.DRAW
+      ? DRAW_PROMPTS
+      : mode === GAME_MODES.PHOTO
+      ? PHOTO_PROMPTS
+      : TEXT_PROMPTS;
+
+  let available = bank.filter((item) => !usedPrompts.includes(item.prompt));
+  if (available.length === 0) available = [...bank];
+  const chosen = available[Math.floor(Math.random() * available.length)];
+
+  let finalPrompt = chosen.prompt;
+  if (mode === GAME_MODES.PHOTO && finalPrompt.includes('{PLAYER}')) {
+    const alive = players.filter((p) => p.alive);
+    const randomPlayer =
+      alive.length > 0 ? alive[Math.floor(Math.random() * alive.length)].name : 'tu amigo';
+    finalPrompt = finalPrompt.replace(/\{PLAYER\}/g, randomPlayer);
+  }
+
+  return {
+    rawKey: chosen.prompt,
+    prompt: finalPrompt,
+    hint: chosen.hint,
+  };
+}
+
 export function startWritingRound(state) {
-  let available = PROMPTS.filter((p) => !state.usedPrompts.includes(p));
-  if (available.length === 0) available = [...PROMPTS];
-  const prompt = available[Math.floor(Math.random() * available.length)];
+  const nextRound = state.round + 1;
+  const mode = MODE_ORDER[(nextRound - 1) % MODE_ORDER.length];
+  const picked = pickPromptForMode(mode, state.usedPrompts, state.players);
+
+  // Dar un poco más de tiempo para dibujo o foto si el ajuste es muy corto
+  const baseSecs = state.settings.writingSeconds || 50;
+  const durationSecs = mode === GAME_MODES.DRAW ? Math.max(baseSecs, 60) : baseSecs;
 
   return {
     ...state,
     phase: PHASES.WRITING,
-    round: state.round + 1,
-    currentPrompt: prompt,
-    usedPrompts: [...state.usedPrompts, prompt],
+    round: nextRound,
+    mode,
+    currentPrompt: picked.prompt,
+    grinchHint: picked.hint,
+    usedPrompts: [...state.usedPrompts, picked.rawKey],
     santaId: null,
     santaVotes: {},
     submissions: [],
+    showcaseIndex: 0,
     selectedSubmissionIds: [],
     santaAddedCoal: false,
-    revealStep: 'SHOW_GIFTS',
+    revealStep: REVEAL_STEPS.OPEN_1,
     lastRoundExploded: false,
-    timerEnd: Date.now() + state.settings.writingSeconds * 1000,
+    scoreApplied: false,
+    timerEnd: Date.now() + durationSecs * 1000,
   };
 }
 
-export function pickNextSanta(state) {
-  const alivePlayers = state.players.filter((p) => p.alive);
-  if (alivePlayers.length === 0) return null;
-
-  // Preferir jugadores vivos que aún no han sido Santa
-  let candidates = alivePlayers.filter((p) => !state.santaHistory.includes(p.id));
-  let nextHistory = [...state.santaHistory];
-  if (candidates.length === 0) {
-    candidates = alivePlayers;
-    nextHistory = [];
-  }
-  // Preferir humanos primero si hay bots para mejor experiencia
-  const humanCandidates = candidates.filter((p) => !p.isBot);
-  const pool = humanCandidates.length > 0 ? humanCandidates : candidates;
-  const chosen = pool[Math.floor(Math.random() * pool.length)];
-
-  return {
-    santaId: chosen.id,
-    santaHistory: [...nextHistory, chosen.id],
-  };
-}
-
-export function startSantaVote(state) {
-  // Asegurar que todos los jugadores vivos tengan una respuesta (si alguien no alcanzó, poner una automática)
+export function startShowcase(state) {
   const alivePlayers = state.players.filter((p) => p.alive);
   const existingPlayerIds = new Set(state.submissions.map((s) => s.playerId));
-  const fallbackSubmissions = [...state.submissions];
+  const fullSubmissions = [...state.submissions];
 
+  // Si alguien no alcanzó a enviar, crear una respuesta automática según el modo
   alivePlayers.forEach((p) => {
     if (!existingPlayerIds.has(p.id)) {
-      const randomAns = BOT_ANSWERS[Math.floor(Math.random() * BOT_ANSWERS.length)];
-      fallbackSubmissions.push({
-        id: `sub-${p.id}-${state.round}`,
-        playerId: p.id,
-        text: randomAns,
-        hasCoal: false,
-      });
+      if (state.mode === GAME_MODES.TEXT) {
+        const randomAns = BOT_ANSWERS[Math.floor(Math.random() * BOT_ANSWERS.length)];
+        fullSubmissions.push({
+          id: `sub-${p.id}-${state.round}`,
+          playerId: p.id,
+          contentType: GAME_MODES.TEXT,
+          text: randomAns,
+          image: '',
+          hasCoal: false,
+        });
+      } else {
+        fullSubmissions.push({
+          id: `sub-${p.id}-${state.round}`,
+          playerId: p.id,
+          contentType: state.mode,
+          text: '',
+          image: generateBotArtwork(state.mode, p.name),
+          hasCoal: false,
+        });
+      }
     }
   });
 
   return {
     ...state,
+    phase: PHASES.SHOWCASE,
+    submissions: shuffle(fullSubmissions),
+    showcaseIndex: 0,
+    timerEnd: null,
+  };
+}
+
+export function startSantaVote(state) {
+  return {
+    ...state,
     phase: PHASES.SANTA_VOTE,
-    submissions: shuffle(fallbackSubmissions),
     santaVotes: {},
     santaId: null,
     timerEnd: Date.now() + (state.settings.santaVoteSeconds || 25) * 1000,
@@ -190,7 +251,8 @@ export function resolveSantaVote(state) {
 }
 
 export function startSantaPicking(state, forcedSantaId = null) {
-  const chosenId = forcedSantaId || pickNextSanta(state)?.santaId || null;
+  const alive = state.players.filter((p) => p.alive);
+  const chosenId = forcedSantaId || alive[0]?.id || null;
   return {
     ...state,
     phase: PHASES.SANTA_PICKING,
@@ -198,22 +260,19 @@ export function startSantaPicking(state, forcedSantaId = null) {
     santaHistory: chosenId ? [...state.santaHistory, chosenId] : state.santaHistory,
     selectedSubmissionIds: [],
     santaAddedCoal: false,
-    // El Santa de Turno NO tiene límite de tiempo para elegir
-    timerEnd: null,
+    timerEnd: null, // Sin límite de tiempo para Santa de Turno
   };
 }
 
+// Ahora incluye TODAS las respuestas (incluso la del propio Santa de Turno)
 export function getSantaCandidates(state) {
-  const nonSanta = state.submissions.filter((s) => s.playerId !== state.santaId);
-  // Si hay al menos 3 respuestas de otros jugadores, excluimos la del propio Santa
-  return nonSanta.length >= 3 ? nonSanta : state.submissions;
+  return state.submissions;
 }
 
 export function finalizeSantaPick(state, selectedIds, santaAddedCoal = false) {
   const candidates = getSantaCandidates(state);
   const validIds = selectedIds.filter((id) => candidates.some((c) => c.id === id));
 
-  // Completar hasta 3 si faltó elegir alguno por tiempo
   while (validIds.length < Math.min(3, candidates.length)) {
     const remaining = candidates.find((c) => !validIds.includes(c.id));
     if (!remaining) break;
@@ -229,52 +288,66 @@ export function finalizeSantaPick(state, selectedIds, santaAddedCoal = false) {
   const giftCoalAuthors = chosenSubs.filter((s) => s.hasCoal).map((s) => s.playerId);
   const exploded = actualSantaCoal || giftCoalAuthors.length > 0;
 
-  const nextSantaScore = exploded ? state.santaScore : state.santaScore + 1;
-  const nextGrinchScore = exploded ? state.grinchScore + 1 : state.grinchScore;
-
   const roundLog = {
     round: state.round,
+    mode: state.mode,
     prompt: state.currentPrompt,
     santaId: state.santaId,
     santaAddedCoal: actualSantaCoal,
     chosen: chosenSubs.map((s) => ({
       playerId: s.playerId,
+      contentType: s.contentType,
       text: s.text,
+      image: s.image,
       hasCoal: s.hasCoal,
     })),
     exploded,
   };
 
+  // IMPORTANTE: NO sumamos el punto todavía para no spoilear el marcador antes del suspenso
   return {
     ...state,
     phase: PHASES.REVEAL,
     selectedSubmissionIds: validIds,
     santaAddedCoal: actualSantaCoal,
-    revealStep: 'SHOW_GIFTS',
+    revealStep: REVEAL_STEPS.OPEN_1,
     lastRoundExploded: exploded,
-    santaScore: nextSantaScore,
-    grinchScore: nextGrinchScore,
+    scoreApplied: false,
     history: [...state.history, roundLog],
     timerEnd: null,
   };
 }
 
+// Aplica el punto en el marcador justo al terminar la pantalla verde/roja
+export function applyRevealScore(state) {
+  if (state.scoreApplied) {
+    return { ...state, revealStep: REVEAL_STEPS.RESULT };
+  }
+  return {
+    ...state,
+    revealStep: REVEAL_STEPS.RESULT,
+    scoreApplied: true,
+    santaScore: state.lastRoundExploded ? state.santaScore : state.santaScore + 1,
+    grinchScore: state.lastRoundExploded ? state.grinchScore + 1 : state.grinchScore,
+  };
+}
+
 export function checkScoreWinner(state) {
-  if (state.santaScore >= state.targetScore) {
+  if (state.santaScore >= state.santaTarget) {
     return {
       ...state,
       phase: PHASES.GAME_OVER,
       winner: 'SANTA',
-      winReason: `¡Santa completó ${state.targetScore} envíos limpios y salvó la posada!`,
+      winReason: `¡Santa completó ${state.santaTarget} envíos limpios y salvó la posada!`,
       timerEnd: null,
     };
   }
-  if (state.grinchScore >= state.targetScore) {
+  if (state.grinchScore >= state.grinchTarget) {
     return {
       ...state,
       phase: PHASES.GAME_OVER,
       winner: 'GRINCH',
-      winReason: `¡El Grinch saboteó ${state.targetScore} envíos y se robó la Navidad!`,
+      winReason: `¡El Grinch logró ${state.grinchTarget} explosiones y se robó la Navidad!`,
       timerEnd: null,
     };
   }
@@ -318,7 +391,6 @@ export function resolveMeetingVotes(state) {
     tally[targetId] = (tally[targetId] || 0) + 1;
   });
 
-  // Encontrar el máximo
   let maxVotes = 0;
   let leaders = [];
   Object.entries(tally).forEach(([target, count]) => {
@@ -389,7 +461,6 @@ export function continueAfterMeeting(state) {
     };
   }
 
-  // Verificar si ya se había llegado a la meta de puntos antes de la reunión
   const scoreChecked = checkScoreWinner(state);
   if (scoreChecked.phase === PHASES.GAME_OVER) {
     return { ...scoreChecked, meeting: null };
@@ -398,9 +469,11 @@ export function continueAfterMeeting(state) {
   const prev = state.meeting?.resumePhase;
   const cleanState = { ...state, meeting: null };
 
-  // Si la reunión interrumpió mientras Santa elegía o tras el resultado, iniciamos ronda nueva si Santa fue expulsado o si ya había terminado
   if (prev === PHASES.REVEAL) {
     return startWritingRound(cleanState);
+  }
+  if (prev === PHASES.SHOWCASE) {
+    return { ...cleanState, phase: PHASES.SHOWCASE, timerEnd: null };
   }
   if (prev === PHASES.SANTA_VOTE) {
     return startSantaVote(cleanState);
@@ -416,7 +489,6 @@ export function continueAfterMeeting(state) {
       timerEnd: null,
     };
   }
-  // Si fue durante WRITING, reanudar WRITING con tiempo fresco
   return {
     ...cleanState,
     phase: PHASES.WRITING,
@@ -425,7 +497,7 @@ export function continueAfterMeeting(state) {
 }
 
 // ============================================================================
-// ESTADO SANITIZADO PARA CADA CELULAR (Cero fugas de información secreta)
+// ESTADO SANITIZADO PARA CADA CELULAR (El Grinch solo recibe pista en WRITING)
 // ============================================================================
 export function buildPlayerView(state, playerId) {
   const me = state.players.find((p) => p.id === playerId);
@@ -442,34 +514,51 @@ export function buildPlayerView(state, playerId) {
   const santaPlayer = state.players.find((p) => p.id === state.santaId);
   const mySubmission = state.submissions.find((s) => s.playerId === playerId);
 
-  // Solo Santa de Turno recibe las respuestas anónimas para elegir
+  // En WRITING, el Grinch solo recibe la pista; los Duendes reciben la frase exacta
+  const promptForMe =
+    state.phase === PHASES.WRITING && isGrinch ? state.grinchHint : state.currentPrompt;
+
   const santaOptions =
     state.phase === PHASES.SANTA_PICKING && isSanta
-      ? getSantaCandidates(state).map((s) => ({
-          id: s.id,
-          text: s.text,
-        }))
+      ? getSantaCandidates(state).map((s) => {
+          const author = state.players.find((p) => p.id === s.playerId);
+          return {
+            id: s.id,
+            contentType: s.contentType,
+            text: s.text,
+            image: s.image,
+            authorName: author?.name || 'Jugador',
+            isMine: s.playerId === playerId,
+          };
+        })
       : [];
 
   const canCallMeeting =
     me.alive &&
     !me.usedMeeting &&
     (state.phase === PHASES.WRITING ||
+      state.phase === PHASES.SHOWCASE ||
       state.phase === PHASES.SANTA_VOTE ||
       state.phase === PHASES.SANTA_PICKING ||
-      (state.phase === PHASES.REVEAL && state.revealStep === 'RESULT'));
+      (state.phase === PHASES.REVEAL && state.revealStep === REVEAL_STEPS.RESULT));
 
   return {
     roomCode: state.roomCode,
     phase: state.phase,
     round: state.round,
+    mode: state.mode,
     santaScore: state.santaScore,
     grinchScore: state.grinchScore,
-    targetScore: state.targetScore,
-    currentPrompt: state.currentPrompt,
+    santaTarget: state.santaTarget,
+    grinchTarget: state.grinchTarget,
+    promptForMe,
+    isHintOnly: state.phase === PHASES.WRITING && isGrinch,
     timerEnd: state.timerEnd,
     revealStep: state.revealStep,
-    lastRoundExploded: state.lastRoundExploded,
+    lastRoundExploded:
+      state.revealStep === REVEAL_STEPS.FLASH || state.revealStep === REVEAL_STEPS.RESULT
+        ? state.lastRoundExploded
+        : false,
     winner: state.winner,
     winReason: state.winReason,
     me: {
@@ -492,7 +581,6 @@ export function buildPlayerView(state, playerId) {
       name: p.name,
       avatarId: p.avatarId,
       alive: p.alive,
-      // Solo revelar roles cuando el juego terminó o el jugador fue expulsado
       role: state.phase === PHASES.GAME_OVER || !p.alive ? p.role : null,
     })),
     meeting: state.meeting

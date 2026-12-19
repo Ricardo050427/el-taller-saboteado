@@ -13,6 +13,7 @@ import {
   Bot,
   Trash2,
   ArrowRight,
+  ArrowLeft,
   ShieldAlert,
   Crown,
   Gift,
@@ -23,19 +24,33 @@ import {
   Search,
   Lock,
   ScrollText,
-  ArrowLeft,
   Clock,
+  ChevronLeft,
+  ChevronRight,
+  Palette,
+  Camera,
+  Type,
 } from 'lucide-react';
-import { AVATARS, BOT_NAMES, BOT_ANSWERS, shuffle } from '../data/gameData';
+import {
+  GAME_MODES,
+  MODE_META,
+  BOT_NAMES,
+  BOT_ANSWERS,
+  generateBotArtwork,
+  shuffle,
+} from '../data/gameData';
 import {
   PHASES,
+  REVEAL_STEPS,
   createInitialState,
   assignRoles,
   startWritingRound,
+  startShowcase,
   startSantaVote,
   resolveSantaVote,
   getSantaCandidates,
   finalizeSantaPick,
+  applyRevealScore,
   checkScoreWinner,
   startMeeting,
   resolveMeetingVotes,
@@ -52,6 +67,12 @@ import {
   WinterLandscape,
   GiftBoxIcon,
 } from '../components/FestiveArt';
+
+function ModeIcon({ mode, size = 18 }) {
+  if (mode === GAME_MODES.DRAW) return <Palette size={size} strokeWidth={2.3} />;
+  if (mode === GAME_MODES.PHOTO) return <Camera size={size} strokeWidth={2.3} />;
+  return <Type size={size} strokeWidth={2.3} />;
+}
 
 export function HostView({ onBack }) {
   const [roomCode] = useState(() => generateRoomCode());
@@ -105,16 +126,8 @@ export function HostView({ onBack }) {
     const net = createHostNetwork(roomCode, {
       onReady: () => setNetStatus('LISTO'),
       onError: (err) => {
-        console.error('Host Peer error:', err);
+        console.error('Host network error:', err);
         setNetStatus('ERROR');
-      },
-      onDisconnect: (playerId) => {
-        updateState((prev) => ({
-          ...prev,
-          players: prev.players.map((p) =>
-            p.id === playerId ? { ...p, connected: false } : p
-          ),
-        }));
       },
       onMessage: (msg, conn) => {
         const current = stateRef.current;
@@ -153,7 +166,7 @@ export function HostView({ onBack }) {
           const newPlayer = {
             id: playerId,
             name: cleanName,
-            avatarId: avatarId || AVATARS[current.players.length % AVATARS.length].id,
+            avatarId: avatarId || '',
             role: null,
             alive: true,
             isBot: false,
@@ -174,8 +187,11 @@ export function HostView({ onBack }) {
           if (!player || !player.alive) return;
           if (current.submissions.some((s) => s.playerId === msg.playerId)) return;
 
-          const text = String(msg.text || '').trim().slice(0, 70);
-          if (!text) return;
+          const contentType = current.mode;
+          const text = contentType === GAME_MODES.TEXT ? String(msg.text || '').trim().slice(0, 70) : '';
+          const image = contentType !== GAME_MODES.TEXT ? String(msg.image || '') : '';
+          if (contentType === GAME_MODES.TEXT && !text) return;
+          if (contentType !== GAME_MODES.TEXT && !image) return;
 
           const hasCoal = player.role === 'grinch' ? Boolean(msg.hasCoal) : false;
           soundFX.pop();
@@ -188,14 +204,16 @@ export function HostView({ onBack }) {
               {
                 id: `sub-${msg.playerId}-${prev.round}`,
                 playerId: msg.playerId,
+                contentType: prev.mode,
                 text,
+                image,
                 hasCoal,
               },
             ];
             const aliveCount = prev.players.filter((p) => p.alive).length;
             const nextState = { ...prev, submissions: nextSubs };
             if (nextSubs.length >= aliveCount) {
-              return startSantaVote(nextState);
+              return startShowcase(nextState);
             }
             return nextState;
           });
@@ -267,6 +285,37 @@ export function HostView({ onBack }) {
     };
   }, [roomCode, updateState]);
 
+  // Navegación con flechas del teclado durante SHOWCASE
+  useEffect(() => {
+    if (state.phase !== PHASES.SHOWCASE) return;
+    const onKey = (e) => {
+      if (e.key === 'ArrowRight' || e.key === ' ') {
+        e.preventDefault();
+        setState((prev) => {
+          if (prev.phase !== PHASES.SHOWCASE) return prev;
+          if (prev.showcaseIndex < prev.submissions.length - 1) {
+            soundFX.pop();
+            return { ...prev, showcaseIndex: prev.showcaseIndex + 1 };
+          }
+          return prev;
+        });
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        setState((prev) => {
+          if (prev.phase !== PHASES.SHOWCASE) return prev;
+          if (prev.showcaseIndex > 0) {
+            soundFX.pop();
+            return { ...prev, showcaseIndex: prev.showcaseIndex - 1 };
+          }
+          return prev;
+        });
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [state.phase]);
+
+  // Temporizadores automáticos de fases
   useEffect(() => {
     if (!state.timerEnd) return;
     const msLeft = state.timerEnd - Date.now();
@@ -275,7 +324,7 @@ export function HostView({ onBack }) {
       if (cur.phase === PHASES.ROLE_REVEAL) {
         updateState((prev) => startWritingRound(prev));
       } else if (cur.phase === PHASES.WRITING) {
-        updateState((prev) => startSantaVote(prev));
+        updateState((prev) => startShowcase(prev));
       } else if (cur.phase === PHASES.SANTA_VOTE) {
         updateState((prev) => resolveSantaVote(prev));
       } else if (cur.phase === PHASES.MEETING) {
@@ -286,32 +335,78 @@ export function HostView({ onBack }) {
     return () => clearTimeout(timer);
   }, [state.phase, state.timerEnd, updateState]);
 
+  // Secuencia cinematográfica de REVEAL:
+  // OPEN_1 -> OPEN_2 -> OPEN_3 -> SUSPENSE -> FLASH (pantalla completa verde/roja) -> RESULT (actualiza marcador)
   useEffect(() => {
     if (state.phase !== PHASES.REVEAL) return;
-    if (state.revealStep === 'SHOW_GIFTS') {
+    const totalGifts = state.selectedSubmissionIds.length;
+
+    if (state.revealStep === REVEAL_STEPS.OPEN_1) {
+      soundFX.pop();
       const t = setTimeout(() => {
+        const nextStep = totalGifts >= 2 ? REVEAL_STEPS.OPEN_2 : REVEAL_STEPS.SUSPENSE;
         updateState((prev) =>
-          prev.phase === PHASES.REVEAL ? { ...prev, revealStep: 'SCANNING' } : prev
+          prev.phase === PHASES.REVEAL ? { ...prev, revealStep: nextStep } : prev
         );
-      }, 4800);
+      }, 1450);
       return () => clearTimeout(t);
     }
-    if (state.revealStep === 'SCANNING') {
+
+    if (state.revealStep === REVEAL_STEPS.OPEN_2) {
+      soundFX.pop();
+      const t = setTimeout(() => {
+        const nextStep = totalGifts >= 3 ? REVEAL_STEPS.OPEN_3 : REVEAL_STEPS.SUSPENSE;
+        updateState((prev) =>
+          prev.phase === PHASES.REVEAL ? { ...prev, revealStep: nextStep } : prev
+        );
+      }, 1450);
+      return () => clearTimeout(t);
+    }
+
+    if (state.revealStep === REVEAL_STEPS.OPEN_3) {
+      soundFX.pop();
+      const t = setTimeout(() => {
+        updateState((prev) =>
+          prev.phase === PHASES.REVEAL ? { ...prev, revealStep: REVEAL_STEPS.SUSPENSE } : prev
+        );
+      }, 1900);
+      return () => clearTimeout(t);
+    }
+
+    if (state.revealStep === REVEAL_STEPS.SUSPENSE) {
+      // Latidos de suspenso durante 3.2 segundos
+      const beat1 = setTimeout(() => soundFX.tick(), 300);
+      const beat2 = setTimeout(() => soundFX.tick(), 950);
+      const beat3 = setTimeout(() => soundFX.tick(), 1550);
+      const beat4 = setTimeout(() => soundFX.tick(), 2100);
+      const beat5 = setTimeout(() => soundFX.tick(), 2550);
+      const beat6 = setTimeout(() => soundFX.tick(), 2900);
       const t = setTimeout(() => {
         const exploded = stateRef.current.lastRoundExploded;
         if (exploded) {
           soundFX.explosion();
         } else {
           soundFX.santaChime();
-          confetti({ particleCount: 95, spread: 75, origin: { y: 0.6 } });
+          confetti({ particleCount: 110, spread: 80, origin: { y: 0.55 } });
         }
         updateState((prev) =>
-          prev.phase === PHASES.REVEAL ? { ...prev, revealStep: 'RESULT' } : prev
+          prev.phase === PHASES.REVEAL ? { ...prev, revealStep: REVEAL_STEPS.FLASH } : prev
         );
-      }, 2400);
+      }, 3300);
+      return () => {
+        [beat1, beat2, beat3, beat4, beat5, beat6, t].forEach(clearTimeout);
+      };
+    }
+
+    if (state.revealStep === REVEAL_STEPS.FLASH) {
+      const t = setTimeout(() => {
+        updateState((prev) =>
+          prev.phase === PHASES.REVEAL ? applyRevealScore(prev) : prev
+        );
+      }, 2000);
       return () => clearTimeout(t);
     }
-  }, [state.phase, state.revealStep, updateState]);
+  }, [state.phase, state.revealStep, state.selectedSubmissionIds.length, updateState]);
 
   useEffect(() => {
     if (state.phase !== PHASES.GAME_OVER) return;
@@ -323,6 +418,7 @@ export function HostView({ onBack }) {
     }
   }, [state.phase, state.winner]);
 
+  // Bots automáticos en todos los modos (Texto, Dibujo, Foto)
   useEffect(() => {
     const bots = state.players.filter((p) => p.isBot && p.alive);
     if (bots.length === 0) return;
@@ -334,20 +430,34 @@ export function HostView({ onBack }) {
       if (pendingBots.length === 0) return;
       const timers = pendingBots.map((bot, idx) =>
         setTimeout(() => {
-          const text = BOT_ANSWERS[Math.floor(Math.random() * BOT_ANSWERS.length)];
+          const curMode = stateRef.current.mode;
+          const text =
+            curMode === GAME_MODES.TEXT
+              ? BOT_ANSWERS[Math.floor(Math.random() * BOT_ANSWERS.length)]
+              : '';
+          const image =
+            curMode !== GAME_MODES.TEXT ? generateBotArtwork(curMode, bot.name) : '';
           const hasCoal = bot.role === 'grinch' && Math.random() < 0.7;
+
           updateState((prev) => {
             if (prev.phase !== PHASES.WRITING) return prev;
             if (prev.submissions.some((s) => s.playerId === bot.id)) return prev;
             const nextSubs = [
               ...prev.submissions,
-              { id: `sub-${bot.id}-${prev.round}`, playerId: bot.id, text, hasCoal },
+              {
+                id: `sub-${bot.id}-${prev.round}`,
+                playerId: bot.id,
+                contentType: prev.mode,
+                text,
+                image,
+                hasCoal,
+              },
             ];
             const aliveCount = prev.players.filter((p) => p.alive).length;
             const nextState = { ...prev, submissions: nextSubs };
-            return nextSubs.length >= aliveCount ? startSantaVote(nextState) : nextState;
+            return nextSubs.length >= aliveCount ? startShowcase(nextState) : nextState;
           });
-        }, 1200 + idx * 700)
+        }, 1100 + idx * 550)
       );
       return () => timers.forEach(clearTimeout);
     }
@@ -384,7 +494,7 @@ export function HostView({ onBack }) {
         const picked = candidates.slice(0, 3).map((c) => c.id);
         const addCoal = santaBot.role === 'grinch' && Math.random() < 0.65;
         updateState((prev) => finalizeSantaPick(prev, picked, addCoal));
-      }, 3200);
+      }, 3000);
       return () => clearTimeout(t);
     }
 
@@ -408,7 +518,7 @@ export function HostView({ onBack }) {
               ? resolveMeetingVotes(nextState)
               : nextState;
           });
-        }, 1800 + idx * 600)
+        }, 1600 + idx * 500)
       );
       return () => timers.forEach(clearTimeout);
     }
@@ -427,7 +537,6 @@ export function HostView({ onBack }) {
     const usedNames = new Set(state.players.map((p) => p.name));
     const availableName =
       BOT_NAMES.find((n) => !usedNames.has(n)) || `Bot #${state.players.length + 1}`;
-    const avatar = AVATARS[state.players.length % AVATARS.length];
     soundFX.join();
     updateState((prev) => ({
       ...prev,
@@ -436,7 +545,7 @@ export function HostView({ onBack }) {
         {
           id: `bot-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
           name: availableName,
-          avatarId: avatar.id,
+          avatarId: '',
           role: null,
           alive: true,
           isBot: true,
@@ -494,12 +603,25 @@ export function HostView({ onBack }) {
     .filter(Boolean);
   const alivePlayers = state.players.filter((p) => p.alive);
   const grinchCountPreview = getGrinchCount(state.players.length, state.settings.grinchCount);
+  const modeInfo = MODE_META[state.mode] || MODE_META.TEXT;
+
+  const openedCount =
+    state.revealStep === REVEAL_STEPS.OPEN_1
+      ? 1
+      : state.revealStep === REVEAL_STEPS.OPEN_2
+      ? 2
+      : 3;
+
+  const currentShowcaseSub = state.submissions[state.showcaseIndex] || null;
+  const currentShowcaseAuthor = currentShowcaseSub
+    ? state.players.find((p) => p.id === currentShowcaseSub.playerId)
+    : null;
 
   return (
     <div
       className={`host-shell ${
         state.phase === PHASES.REVEAL &&
-        state.revealStep === 'RESULT' &&
+        state.revealStep === REVEAL_STEPS.RESULT &&
         state.lastRoundExploded
           ? 'bg-grinch-alert'
           : ''
@@ -508,6 +630,33 @@ export function HostView({ onBack }) {
       <div className="snow-layer" aria-hidden="true" />
       <HangingOrnaments />
       <WinterLandscape />
+
+      {/* PANTALLA COMPLETA DE VEREDICTO (VERDE GRINCH / ROJO SANTA) */}
+      {state.phase === PHASES.REVEAL && state.revealStep === REVEAL_STEPS.FLASH && (
+        <div
+          className={`fullscreen-verdict ${
+            state.lastRoundExploded ? 'verdict-flash-grinch' : 'verdict-flash-santa'
+          }`}
+        >
+          <div className="verdict-flash-inner">
+            <div className="verdict-flash-icon">
+              {state.lastRoundExploded ? (
+                <Flame size={76} strokeWidth={2.4} />
+              ) : (
+                <Sparkles size={76} strokeWidth={2.4} />
+              )}
+            </div>
+            <h1>
+              {state.lastRoundExploded ? '¡BOOOOM! ¡CARBÓN!' : '¡SE SALVÓ LA POSADA!'}
+            </h1>
+            <p>
+              {state.lastRoundExploded
+                ? 'El Grinch logró sabotear el trineo'
+                : 'Los 3 regalos llegaron limpios para Santa'}
+            </p>
+          </div>
+        </div>
+      )}
 
       <header className="host-topbar">
         <div className="topbar-left">
@@ -525,25 +674,35 @@ export function HostView({ onBack }) {
             <div className="score-side santa-side">
               <span>Santa</span>
               <div className="score-dots">
-                {Array.from({ length: state.targetScore }).map((_, i) => (
+                {Array.from({ length: state.santaTarget }).map((_, i) => (
                   <span
                     key={i}
                     className={`score-pip ${i < state.santaScore ? 'filled-santa' : ''}`}
                   >
-                    <Star size={13} strokeWidth={2.5} fill={i < state.santaScore ? 'currentColor' : 'none'} />
+                    <Star
+                      size={13}
+                      strokeWidth={2.5}
+                      fill={i < state.santaScore ? 'currentColor' : 'none'}
+                    />
                   </span>
                 ))}
               </div>
             </div>
-            <div className="score-divider">Ronda {state.round || 1}</div>
+            <div className="score-divider">
+              Ronda {state.round || 1} · {modeInfo.label}
+            </div>
             <div className="score-side grinch-side">
               <div className="score-dots">
-                {Array.from({ length: state.targetScore }).map((_, i) => (
+                {Array.from({ length: state.grinchTarget }).map((_, i) => (
                   <span
                     key={i}
                     className={`score-pip ${i < state.grinchScore ? 'filled-grinch' : ''}`}
                   >
-                    <Flame size={13} strokeWidth={2.5} fill={i < state.grinchScore ? 'currentColor' : 'none'} />
+                    <Flame
+                      size={13}
+                      strokeWidth={2.5}
+                      fill={i < state.grinchScore ? 'currentColor' : 'none'}
+                    />
                   </span>
                 ))}
               </div>
@@ -558,7 +717,11 @@ export function HostView({ onBack }) {
             onClick={() => setMuted(soundFX.toggleMute())}
             title={muted ? 'Activar sonido' : 'Silenciar'}
           >
-            {muted ? <VolumeX size={20} strokeWidth={2.2} /> : <Volume2 size={20} strokeWidth={2.2} />}
+            {muted ? (
+              <VolumeX size={20} strokeWidth={2.2} />
+            ) : (
+              <Volume2 size={20} strokeWidth={2.2} />
+            )}
           </button>
         </div>
       </header>
@@ -666,18 +829,21 @@ export function HostView({ onBack }) {
 
               <div className="lobby-settings">
                 <label>
-                  <span>Meta de puntos</span>
+                  <span>Meta Santa / Grinch</span>
                   <select
-                    value={state.settings.targetScore}
+                    value={state.settings.grinchTarget}
                     onChange={(e) =>
                       updateState((prev) => ({
                         ...prev,
-                        settings: { ...prev.settings, targetScore: Number(e.target.value) },
+                        settings: {
+                          ...prev.settings,
+                          grinchTarget: Number(e.target.value),
+                        },
                       }))
                     }
                   >
-                    <option value={3}>3 puntos (Rápida)</option>
-                    <option value={4}>4 puntos (Larga)</option>
+                    <option value={2}>Santa 3 · Grinch 2 (Recomendado)</option>
+                    <option value={3}>Santa 3 · Grinch 3 (Para 2 Grinches)</option>
                   </select>
                 </label>
 
@@ -703,7 +869,7 @@ export function HostView({ onBack }) {
                 </label>
 
                 <label>
-                  <span>Tiempo para escribir</span>
+                  <span>Tiempo por reto</span>
                   <select
                     value={state.settings.writingSeconds}
                     onChange={(e) =>
@@ -713,9 +879,9 @@ export function HostView({ onBack }) {
                       }))
                     }
                   >
-                    <option value={35}>35 segundos</option>
-                    <option value={45}>45 segundos</option>
-                    <option value={60}>60 segundos</option>
+                    <option value={40}>40 segundos</option>
+                    <option value={50}>50 segundos</option>
+                    <option value={65}>65 segundos</option>
                   </select>
                 </label>
               </div>
@@ -742,8 +908,9 @@ export function HostView({ onBack }) {
             </div>
             <h1 className="stage-title">Roles secretos repartidos</h1>
             <p className="stage-subtitle">
-              Revisa tu celular en privado para saber si eres <strong>Duende de Santa</strong> o{' '}
-              <strong>El Grinch</strong>. Que nadie vea tu pantalla.
+              Revisa tu celular en privado. Recuerda: en cada reto el{' '}
+              <strong>Grinch solo recibe una pista</strong> y gana con{' '}
+              <strong>{state.grinchTarget} explosiones</strong>.
             </p>
             <TimerBar timerEnd={state.timerEnd} totalSeconds={9} />
             <button
@@ -755,18 +922,26 @@ export function HostView({ onBack }) {
           </div>
         )}
 
-        {/* ================= FASE 1: ESCRIBIR REGALO ================= */}
+        {/* ================= FASE 1: CREAR (SIN MOSTRAR LA FRASE EN TV) ================= */}
         {state.phase === PHASES.WRITING && (
           <div className="stage-column phase-enter" key={`writing-${state.round}`}>
             <div className="prompt-card snow-card">
-              <GiftBoxIcon size={50} />
-              <h1 className="prompt-text">“{state.currentPrompt}”</h1>
+              <div className="mode-badge-pill">
+                <ModeIcon mode={state.mode} size={18} />
+                Ronda {state.round} · {modeInfo.title}
+              </div>
+              <h1 className="prompt-text">¡Mira tu celular en secreto!</h1>
               <p className="muted-text">
-                Escribe un regalo gracioso en tu celular. El Grinch decide en secreto si esconde carbón.
+                {modeInfo.tvHint} La consigna exacta solo aparece en el teléfono de los Duendes; el
+                Grinch tiene una pista y deberá disimular.
               </p>
               <TimerBar
                 timerEnd={state.timerEnd}
-                totalSeconds={state.settings.writingSeconds}
+                totalSeconds={
+                  state.mode === GAME_MODES.DRAW
+                    ? Math.max(state.settings.writingSeconds, 60)
+                    : state.settings.writingSeconds
+                }
                 onTickLow={() => soundFX.tick()}
               />
             </div>
@@ -790,39 +965,156 @@ export function HostView({ onBack }) {
           </div>
         )}
 
-        {/* ================= FASE 1.5: VOTACIÓN SECRETA DE SANTA ================= */}
-        {state.phase === PHASES.SANTA_VOTE && (
-          <div className="center-stage snow-card phase-enter" key={`svote-${state.round}`}>
-            <div className="stage-icon-circle stage-icon-gold">
-              <Vote size={38} strokeWidth={2.2} />
+        {/* ================= FASE 1.5: SHOWCASE 1 POR 1 CON CONTROL ================= */}
+        {state.phase === PHASES.SHOWCASE && currentShowcaseSub && (
+          <div className="stage-column phase-enter" key={`showcase-${state.round}`}>
+            <div className="reveal-header">
+              <h2 className="prompt-mini">“{state.currentPrompt}”</h2>
             </div>
-            <h1 className="stage-title">¿Quién será el Santa de Turno?</h1>
-            <p className="stage-subtitle">
-              Vota en secreto desde tu celular por alguien en quien confíes para elegir los 3
-              regalos. <strong>Nadie ve los votos de nadie.</strong>
-            </p>
-            <TimerBar
-              timerEnd={state.timerEnd}
-              totalSeconds={state.settings.santaVoteSeconds || 25}
-              onTickLow={() => soundFX.tick()}
-            />
-            <div className="vote-counter-box">
-              <Vote size={20} strokeWidth={2.3} />
-              <span>
-                <strong>{Object.keys(state.santaVotes || {}).length}</strong> de{' '}
-                <strong>{alivePlayers.length}</strong> votos secretos recibidos
-              </span>
+
+            <div className="showcase-card snow-card phase-enter" key={currentShowcaseSub.id}>
+              <div className="showcase-top">
+                <div className="showcase-author">
+                  <Avatar
+                    avatarId={currentShowcaseAuthor?.avatarId}
+                    name={currentShowcaseAuthor?.name}
+                    size="md"
+                  />
+                  <div>
+                    <strong>{currentShowcaseAuthor?.name}</strong>
+                    <span>
+                      Respuesta {state.showcaseIndex + 1} de {state.submissions.length}
+                    </span>
+                  </div>
+                </div>
+                <span className="mode-badge-pill">
+                  <ModeIcon mode={currentShowcaseSub.contentType} size={15} />
+                  {MODE_META[currentShowcaseSub.contentType]?.label}
+                </span>
+              </div>
+
+              <div className="showcase-body">
+                {currentShowcaseSub.contentType === GAME_MODES.TEXT ? (
+                  <p className="showcase-quote">“{currentShowcaseSub.text}”</p>
+                ) : (
+                  <img
+                    src={currentShowcaseSub.image}
+                    alt={`Creación de ${currentShowcaseAuthor?.name}`}
+                    className={`showcase-media ${
+                      currentShowcaseSub.contentType === GAME_MODES.PHOTO
+                        ? 'showcase-photo'
+                        : 'showcase-drawing'
+                    }`}
+                  />
+                )}
+              </div>
+
+              <div className="showcase-controls">
+                <button
+                  className="btn-secondary"
+                  disabled={state.showcaseIndex === 0}
+                  onClick={() => {
+                    soundFX.pop();
+                    setState((prev) => ({
+                      ...prev,
+                      showcaseIndex: Math.max(0, prev.showcaseIndex - 1),
+                    }));
+                  }}
+                >
+                  <ChevronLeft size={19} strokeWidth={2.4} /> Anterior
+                </button>
+
+                {state.showcaseIndex < state.submissions.length - 1 ? (
+                  <button
+                    className="btn-primary"
+                    onClick={() => {
+                      soundFX.pop();
+                      setState((prev) => ({
+                        ...prev,
+                        showcaseIndex: Math.min(
+                          prev.submissions.length - 1,
+                          prev.showcaseIndex + 1
+                        ),
+                      }));
+                    }}
+                  >
+                    Siguiente <ChevronRight size={19} strokeWidth={2.4} />
+                  </button>
+                ) : (
+                  <button
+                    className="btn-primary"
+                    onClick={() => {
+                      soundFX.santaChime();
+                      updateState((prev) => startSantaVote(prev));
+                    }}
+                  >
+                    Ver todas y votar por Santa <ArrowRight size={19} strokeWidth={2.4} />
+                  </button>
+                )}
+              </div>
             </div>
-            <button
-              className="btn-secondary"
-              onClick={() => updateState((prev) => resolveSantaVote(prev))}
-            >
-              Cerrar votación ahora
-            </button>
           </div>
         )}
 
-        {/* ================= FASE 2: SANTA ELIGE 3 (SIN LÍMITE DE TIEMPO) ================= */}
+        {/* ================= FASE 2: TODAS JUNTAS + VOTACIÓN SECRETA DE SANTA ================= */}
+        {state.phase === PHASES.SANTA_VOTE && (
+          <div className="stage-column phase-enter" key={`svote-${state.round}`}>
+            <div className="vote-header-card snow-card">
+              <div className="vote-header-top">
+                <div>
+                  <h2>¿Quién será el Santa de Turno?</h2>
+                  <p className="muted-text">
+                    Consigna: <strong>“{state.currentPrompt}”</strong> · ¡Ya pueden votar en secreto
+                    en su celular!
+                  </p>
+                </div>
+                <div className="vote-header-right">
+                  <div className="vote-counter-box">
+                    <Vote size={18} strokeWidth={2.3} />
+                    <span>
+                      <strong>{Object.keys(state.santaVotes || {}).length}</strong> /{' '}
+                      <strong>{alivePlayers.length}</strong> votos
+                    </span>
+                  </div>
+                  <button
+                    className="btn-secondary btn-sm"
+                    onClick={() => updateState((prev) => resolveSantaVote(prev))}
+                  >
+                    Cerrar votación
+                  </button>
+                </div>
+              </div>
+              <TimerBar
+                timerEnd={state.timerEnd}
+                totalSeconds={state.settings.santaVoteSeconds || 25}
+                onTickLow={() => soundFX.tick()}
+              />
+            </div>
+
+            <div className="gallery-grid">
+              {state.submissions.map((sub) => {
+                const author = state.players.find((p) => p.id === sub.playerId);
+                return (
+                  <div key={sub.id} className="gallery-card snow-card">
+                    <div className="gallery-media-box">
+                      {sub.contentType === GAME_MODES.TEXT ? (
+                        <p className="gallery-quote">“{sub.text}”</p>
+                      ) : (
+                        <img src={sub.image} alt={author?.name} className="gallery-img" />
+                      )}
+                    </div>
+                    <div className="gallery-author">
+                      <Avatar avatarId={author?.avatarId} name={author?.name} size="sm" />
+                      <strong>{author?.name}</strong>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* ================= FASE 3: SANTA ELIGE 3 (SIN LÍMITE DE TIEMPO) ================= */}
         {state.phase === PHASES.SANTA_PICKING && (
           <div className="center-stage snow-card phase-enter" key={`spick-${state.round}`}>
             <div className="santa-spotlight">
@@ -833,8 +1125,8 @@ export function HostView({ onBack }) {
             </div>
             <h1 className="stage-title">{santaPlayer?.name} es el Santa de Turno</h1>
             <p className="stage-subtitle">
-              Está leyendo todas las respuestas en secreto para subir las{' '}
-              <strong>3 mejores</strong> al trineo. Sin límite de tiempo.
+              Está eligiendo <strong>3 regalos</strong> en su celular para subir al trineo (sin
+              límite de tiempo).
             </p>
             <div className="tip-pill">
               <Bell size={16} strokeWidth={2.2} /> En cualquier momento puedes tocar{' '}
@@ -843,57 +1135,73 @@ export function HostView({ onBack }) {
           </div>
         )}
 
-        {/* ================= FASE 3: REVELACIÓN EN TV ================= */}
+        {/* ================= FASE 4: REVELACIÓN 1 POR 1 + SUSPENSO + RESULTADO ================= */}
         {state.phase === PHASES.REVEAL && (
           <div className="stage-column phase-enter" key={`reveal-${state.round}`}>
             <div className="reveal-header">
               <h2 className="prompt-mini">
-                Elegidos por {santaPlayer?.name}: “{state.currentPrompt}”
+                Regalos elegidos por {santaPlayer?.name}: “{state.currentPrompt}”
               </h2>
             </div>
 
             <div className="gifts-trio">
               {chosenGifts.map((sub, idx) => {
                 const author = state.players.find((p) => p.id === sub.playerId);
+                const isOpen = idx < openedCount;
+                const isSuspense = state.revealStep === REVEAL_STEPS.SUSPENSE;
+                const isResult = state.revealStep === REVEAL_STEPS.RESULT;
+
                 return (
                   <div
                     key={sub.id}
                     className={`gift-card snow-card ${
-                      state.revealStep === 'SCANNING' ? 'card-scanning' : ''
-                    } ${
-                      state.revealStep === 'RESULT'
-                        ? state.lastRoundExploded
-                          ? 'card-exploded'
-                          : 'card-clean'
-                        : ''
+                      !isOpen ? 'card-wrapped' : 'card-unwrapped'
+                    } ${isSuspense ? 'card-scanning' : ''} ${
+                      isResult ? (state.lastRoundExploded ? 'card-exploded' : 'card-clean') : ''
                     }`}
                   >
-                    <div className="gift-num">
-                      <Gift size={16} strokeWidth={2.4} /> Regalo {idx + 1}
-                    </div>
-                    <p className="gift-quote">“{sub.text}”</p>
-                    <div className="gift-author">
-                      <Avatar avatarId={author?.avatarId} name={author?.name} size="sm" />
-                      <span>{author?.name}</span>
-                    </div>
+                    {!isOpen ? (
+                      <div className="wrapped-box-inner">
+                        <GiftBoxIcon size={64} />
+                        <strong>Regalo #{idx + 1}</strong>
+                        <span>Abriendo...</span>
+                      </div>
+                    ) : (
+                      <>
+                        <div className="gift-num">
+                          <Gift size={16} strokeWidth={2.4} /> Regalo {idx + 1}
+                        </div>
+                        {sub.contentType === GAME_MODES.TEXT ? (
+                          <p className="gift-quote">“{sub.text}”</p>
+                        ) : (
+                          <img src={sub.image} alt={author?.name} className="gift-media" />
+                        )}
+                        <div className="gift-author">
+                          <Avatar avatarId={author?.avatarId} name={author?.name} size="sm" />
+                          <span>{author?.name}</span>
+                        </div>
+                      </>
+                    )}
                   </div>
                 );
               })}
             </div>
 
-            {state.revealStep === 'SHOW_GIFTS' && (
+            {(state.revealStep === REVEAL_STEPS.OPEN_1 ||
+              state.revealStep === REVEAL_STEPS.OPEN_2 ||
+              state.revealStep === REVEAL_STEPS.OPEN_3) && (
               <div className="reveal-banner banner-neutral">
-                <Sparkles size={20} strokeWidth={2.3} /> Subiendo los 3 regalos al trineo...
+                <Gift size={20} strokeWidth={2.3} /> Abriendo regalos uno por uno...
               </div>
             )}
 
-            {state.revealStep === 'SCANNING' && (
+            {state.revealStep === REVEAL_STEPS.SUSPENSE && (
               <div className="reveal-banner banner-scanning">
-                <Search size={20} strokeWidth={2.4} /> Escaneando el trineo en busca de carbón...
+                <Search size={20} strokeWidth={2.4} /> Escaneando el trineo... ¿habrá carbón?
               </div>
             )}
 
-            {state.revealStep === 'RESULT' && (
+            {state.revealStep === REVEAL_STEPS.RESULT && (
               <div
                 className={`result-panel snow-card phase-enter ${
                   state.lastRoundExploded ? 'result-grinch' : 'result-santa'
@@ -907,10 +1215,12 @@ export function HostView({ onBack }) {
                     <p className="suspect-line">
                       <strong>Sospechosos de este envío:</strong>{' '}
                       {[
-                        ...chosenGifts.map(
-                          (g) => state.players.find((p) => p.id === g.playerId)?.name
-                        ),
-                        `${santaPlayer?.name} (Santa)`,
+                        ...new Set([
+                          ...chosenGifts.map(
+                            (g) => state.players.find((p) => p.id === g.playerId)?.name
+                          ),
+                          `${santaPlayer?.name} (Santa)`,
+                        ]),
                       ]
                         .filter(Boolean)
                         .join(' · ')}
@@ -929,8 +1239,8 @@ export function HostView({ onBack }) {
 
                 <div className="result-actions">
                   <button className="btn-primary btn-lg" onClick={nextRoundFromReveal}>
-                    {state.santaScore >= state.targetScore ||
-                    state.grinchScore >= state.targetScore
+                    {state.santaScore >= state.santaTarget ||
+                    state.grinchScore >= state.grinchTarget
                       ? 'Ver Ganador'
                       : 'Siguiente Ronda'}{' '}
                     <ArrowRight size={19} strokeWidth={2.4} />
@@ -965,7 +1275,11 @@ export function HostView({ onBack }) {
                   <div key={p.id} className={`roster-pill ${voted ? 'roster-done' : ''}`}>
                     <Avatar avatarId={p.avatarId} name={p.name} size="sm" />
                     <span>{p.name}</span>
-                    {voted ? <Check size={16} strokeWidth={2.8} /> : <Clock size={15} strokeWidth={2.2} />}
+                    {voted ? (
+                      <Check size={16} strokeWidth={2.8} />
+                    ) : (
+                      <Clock size={15} strokeWidth={2.2} />
+                    )}
                   </div>
                 );
               })}
@@ -1092,7 +1406,7 @@ export function HostView({ onBack }) {
                       <div key={h.round} className="replay-item">
                         <div className="replay-item-top">
                           <strong>
-                            Ronda {h.round} · Santa: {sName}
+                            Ronda {h.round} ({MODE_META[h.mode]?.label || 'Texto'}) · Santa: {sName}
                             {h.santaAddedCoal ? ' (Saboteó como Santa)' : ''}
                           </strong>
                           <span className={`badge ${h.exploded ? 'badge-grinch' : 'badge-santa'}`}>
@@ -1105,7 +1419,10 @@ export function HostView({ onBack }) {
                               state.players.find((p) => p.id === c.playerId)?.name || 'Jugador';
                             return (
                               <li key={idx} className={c.hasCoal ? 'replay-coal' : ''}>
-                                <strong>{aName}:</strong> “{c.text}”
+                                <strong>{aName}:</strong>{' '}
+                                {c.contentType === GAME_MODES.TEXT
+                                  ? `“${c.text}”`
+                                  : `[${MODE_META[c.contentType]?.label}]`}
                                 {c.hasCoal && <span className="coal-tag">Metió carbón</span>}
                               </li>
                             );
